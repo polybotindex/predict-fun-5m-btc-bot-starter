@@ -144,5 +144,15 @@ curl -X POST 'https://api.predict.fun/v1/account/referral' \
 ## 5. Dual Contracts & 5m Settlement Checklist
 
 - **Dual Contracts:** Inspect each market's metadata (`LEGACY` vs `PREDICT`) before EIP-712 order signing — never hardcode a single verifying contract address.
+- **Yield-Bearing Approvals:** Approve both standard (`isYieldBearing=False`) and yield-bearing (`isYieldBearing=True`) CTF/NegRisk Exchange contracts during wallet setup so Venus-enabled markets do not fail at fill time.
 - **Chainlink Data Streams Tie Rule:** 5m BTC/ETH Up-or-Down markets settle on Chainlink Data Streams price reports; exact flat price ties settle as a tie outcome (not default Up).
 - **Order Removal Timing:** Removing an order via REST does not cancel it on-chain instantly; keep monitoring wallet WebSocket events for `orderTransactionSubmitted` after `orderCancelled`.
+
+---
+
+## 6. Live Liquidity Snapshot & Russian Guide (`README.ru.md`)
+
+- **Live Volume & Depth CSV:** See [`../data/liquidity-snapshot.csv`](../data/liquidity-snapshot.csv) (or `https://polybotindex.com/liquidity-snapshot.csv`) for timestamped 24h/30d DeFiLlama volumes and unauthenticated CLOB `$1k/$10k` orderbook slippage across Polymarket, Predict.fun (`$19.64M` 24h / `$602.87M` 30d), Hyperliquid Outcomes, and Limitless.
+- **Russian-Language Bot Guide:** See [`../README.ru.md`](../README.ru.md) and `https://polybotindex.com/ru/predict-fun-bot-5m-btc-api-komissii/` for a standalone read-only Python example and Russian API reference.
+- **Docker / MCP Runner:** This repository ships a stdlib-only [`../Dockerfile`](../Dockerfile) exposing `mcp/server.py` over stdio (`calculate_5m_bot_ev`, `get_predict_fun_api_gotchas`, `get_fresh_wallet_checklist`).
+- **Disclosure:** `0FTJU` is PolyBotIndex's referral code — it cuts your Predict.fun taker fees by `10%` (`×0.9`) at zero extra cost and pays PolyBotIndex a `10%` fee share + `10%` Predict Points. Replace or omit `PREDICT_REFERRAL_CODE` anytime.
