@@ -1,12 +1,14 @@
 # predict-fun-5m-btc-bot-starter
 
-Minimal, transparent Python starter kit for **5-minute BTC / ETH Up-or-Down trading bots** on **Predict.fun (BNB Chain)** — with day-one API bug fixes (`WS HTTP 400 permessage-deflate`, `HTTP 429 RateLimit-Reset`), a 4-venue 5m EV fee calculator, and a read-only paper-trading WebSocket stream.
+Minimal, transparent Python starter kit & **Polymarket 50ms / 2.50% taker fee alternative** for **5-minute BTC / ETH Up-or-Down trading bots** on **Predict.fun (BNB Chain)** — with Polymarket-to-Predict.fun migration notes, day-one API bug fixes (`WS HTTP 400 permessage-deflate`, `HTTP 429 RateLimit-Reset`), a 4-venue 5m EV fee calculator, and a read-only paper-trading WebSocket stream.
 
-> Built & maintained by [PolyBotIndex](https://polybotindex.com/) · Live interactive EV calculator: [polybotindex.com/bot-ev-calculator/](https://polybotindex.com/bot-ev-calculator/) · Full API guide: [polybotindex.com/predict-fun-5m-btc-trading-bot-api-guide/](https://polybotindex.com/predict-fun-5m-btc-trading-bot-api-guide/)
+> Built & maintained by [PolyBotIndex](https://polybotindex.com/) · Live 4-venue EV calculator: [polybotindex.com/bot-ev-calculator/](https://polybotindex.com/bot-ev-calculator/) · Polymarket vs Predict.fun 5m fee breakdown: [polybotindex.com/predict-fun-vs-polymarket-5m-bot-fees/](https://polybotindex.com/predict-fun-vs-polymarket-5m-bot-fees/) · Full API guide: [polybotindex.com/predict-fun-5m-btc-trading-bot-api-guide/](https://polybotindex.com/predict-fun-5m-btc-trading-bot-api-guide/)
 
 ---
 
-## Why 5m Bots Are Adding Predict.fun Alongside Polymarket
+## Migrating Off Polymarket (50ms Hold Cut & 2.50% Taker Fee)?
+
+If your 5m BTC/ETH bot lost edge on Polymarket after the **50ms taker hold reduction**, **2.50% short-crypto taker fee** (`4.50%` at `10¢`), and **`$200k` 30-day maker rebate gate**, **Predict.fun (BNB Chain)** uses the same Conditional Tokens Framework (CTF) + off-chain CLOB architecture with lower taker drag and automatic maker rebates from `$0`.
 
 On `200 clips/day x $100 notional @ $0.50` (`$600,000/mo` volume):
 
@@ -64,11 +66,11 @@ python3 ws_stream.py --market-id 1
 
 This repo ships native agent metadata so coding assistants avoid day-one Predict.fun API bugs automatically:
 
-- **Agent Skill (`skills.sh` / Open Agent Skills standard):**
+- **Agent Skills (`skills.sh` / Open Agent Skills standard):**
   ```bash
   npx skills add polybotindex/predict-fun-5m-btc-bot-starter
   ```
-  Installs [`skills/predict-fun-5m-bot/SKILL.md`](skills/predict-fun-5m-bot/SKILL.md) (and [`AGENTS.md`](AGENTS.md) is auto-loaded when opening this repo in Cursor, Claude Code, or Codex).
+  Installs both [`skills/predict-fun-5m-bot/SKILL.md`](skills/predict-fun-5m-bot/SKILL.md) (Predict.fun API/WS/EV engineering) and [`skills/polymarket-5m-alternative/SKILL.md`](skills/polymarket-5m-alternative/SKILL.md) (Polymarket 50ms & 2.50% fee migration guide). [`AGENTS.md`](AGENTS.md) is auto-loaded when opening this repo in Cursor, Claude Code, or Codex.
 - **Context7 Docs:** [`context7.json`](context7.json) indexes [`docs/predict-fun-5m-bot-guide.md`](docs/predict-fun-5m-bot-guide.md) (WS 400 deflate fixes for Python `websockets`, `aiohttp`, Node `ws`, Go; `RateLimit-Reset`; 4-venue EV math).
 - **Zero-Dependency Local MCP Server (`mcp/server.py`):** stdlib-only JSON-RPC 2.0 stdio server exposing `calculate_5m_bot_ev`, `get_predict_fun_api_gotchas`, and `get_fresh_wallet_checklist`:
   ```json
