@@ -1,1 +1,70 @@
 # predict-fun-5m-btc-bot-starter
+
+Minimal, transparent Python starter kit for **5-minute BTC / ETH Up-or-Down trading bots** on **Predict.fun (BNB Chain)** — with day-one API bug fixes (`WS HTTP 400 permessage-deflate`, `HTTP 429 RateLimit-Reset`), a 4-venue 5m EV fee calculator, and a read-only paper-trading WebSocket stream.
+
+> Built & maintained by [PolyBotIndex](https://polybotindex.com/) · Live interactive EV calculator: [polybotindex.com/bot-ev-calculator/](https://polybotindex.com/bot-ev-calculator/) · Full API guide: [polybotindex.com/predict-fun-5m-btc-trading-bot-api-guide/](https://polybotindex.com/predict-fun-5m-btc-trading-bot-api-guide/)
+
+---
+
+## Why 5m Bots Are Adding Predict.fun Alongside Polymarket
+
+On `200 clips/day x $100 notional @ $0.50` (`$600,000/mo` volume):
+
+| Venue | Chain | 5m Taker @ `$0.50` | Monthly Taker Cost | Maker Fee & Rebates |
+|---|---|---:|---:|---|
+| **Polymarket (5m short-crypto)** | Polygon | `2.50%` (up to `4.50%` @ `10¢`) | `$15,000/mo` | `0%` maker; `$0` rebates below `$200k` 30d wV |
+| **Limitless (COLLATERAL)** | Base | `2.50%` (`5%*(1-p)`) | `$15,000/mo` | `0%` maker (run maker-only) |
+| **Opinion Trade** | BNB | `$0.25` min fee floor | Kills `<$25` clips | — |
+| **Predict.fun (base)** | BNB Chain | `2.00%` cap (`<= $0.50`) | `$12,000/mo` | `0%` maker + `25%–30%` auto in-tx rebates from `$0` + Venus yield |
+| **Predict.fun (`-10%` API ref)** | BNB Chain | **`1.80%`** (`x0.9` permanent) | **`$10,800/mo`** | **Saves `$1,200/mo` (`$14,400/yr`) vs base · `$4,200/mo` vs Polymarket** |
+
+---
+
+## 4 Day-One API Gotchas Fixed Out of the Box
+
+1. **WebSocket `HTTP 400` on `wss://ws.predict.fun/ws`:** Predict.fun strictly requires **RFC 7692 `permessage-deflate`** during the WebSocket upgrade handshake. `ws_stream.py` sets `compression="deflate"` explicitly.
+2. **`HTTP 429` omits `Retry-After`:** Predict.fun returns `RateLimit-Reset` (Unix timestamp / seconds) instead of `Retry-After`. `preflight.py` and `ws_stream.py` parse `RateLimit-Reset` cleanly.
+3. **Fresh EOA wallet referral lock (`POST /v1/account/referral`):** The `-10%` taker discount (`x0.9`) must be bound **once on a fresh wallet strictly BEFORE trade #1** — either via [predict.fun?ref=0FTJU](https://predict.fun?ref=0FTJU) or programmatically via `preflight.py --bind-ref` using your JWT. It cannot be applied retroactively after your first fill.
+4. **Order book math & dry-run safety:** All scripts default to **read-only / paper mode** — no private key or live order placement is ever executed unless you wire your own strategy signer.
+
+---
+
+## Quick Start (2 Minutes)
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+### 1. Run the 4-Venue 5m Bot EV & Break-Even Calculator (no API key needed)
+```bash
+python3 fee_ev.py --clips 200 --size 100 --price 0.50 --edge-bps 210
+```
+
+### 2. Run API Preflight (checks REST latency, `RateLimit-Reset`, WS `permessage-deflate`)
+```bash
+python3 preflight.py
+```
+
+### 3. Optional: Bind `-10%` Taker Discount on a Fresh Bot Wallet (BEFORE Trade #1)
+Set `PREDICT_JWT` and `PREDICT_REFERRAL_CODE` in `.env` (default example `0FTJU`, or replace with your own / leave blank to skip), then run explicitly:
+```bash
+python3 preflight.py --bind-ref
+```
+
+### 4. Stream Live Order Books with RFC 7692 Deflate Fix (Paper Mode)
+```bash
+python3 ws_stream.py --market-id 1
+```
+
+---
+
+## Disclosure & Security
+
+- **100% open, auditable code:** zero obfuscation, zero hidden telemetry, zero hardcoded private keys.
+- **Referral transparency:** `.env.example` includes `PREDICT_REFERRAL_CODE=0FTJU` (PolyBotIndex's verified referral code). Using it grants your fresh bot wallet the official Predict.fun `-10%` taker fee multiplier (`x0.9`) at zero extra cost and pays PolyBotIndex a standard platform fee share. You can change or clear `PREDICT_REFERRAL_CODE` at any time; `preflight.py` only calls `POST /v1/account/referral` when you explicitly pass `--bind-ref`.
+- **Not financial advice.** Always verify live fee schedules in official [Predict.fun Docs](https://docs.predict.fun/) before deploying capital.
+
+## License
+MIT
