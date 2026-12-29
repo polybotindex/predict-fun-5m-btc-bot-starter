@@ -60,6 +60,30 @@ python3 ws_stream.py --market-id 1
 
 ---
 
+## Use with AI Coding Agents (Claude Code, Codex, Cursor, Windsurf, Antigravity)
+
+This repo ships native agent metadata so coding assistants avoid day-one Predict.fun API bugs automatically:
+
+- **Agent Skill (`skills.sh` / Open Agent Skills standard):**
+  ```bash
+  npx skills add polybotindex/predict-fun-5m-btc-bot-starter
+  ```
+  Installs [`skills/predict-fun-5m-bot/SKILL.md`](skills/predict-fun-5m-bot/SKILL.md) (and [`AGENTS.md`](AGENTS.md) is auto-loaded when opening this repo in Cursor, Claude Code, or Codex).
+- **Context7 Docs:** [`context7.json`](context7.json) indexes [`docs/predict-fun-5m-bot-guide.md`](docs/predict-fun-5m-bot-guide.md) (WS 400 deflate fixes for Python `websockets`, `aiohttp`, Node `ws`, Go; `RateLimit-Reset`; 4-venue EV math).
+- **Zero-Dependency Local MCP Server (`mcp/server.py`):** stdlib-only JSON-RPC 2.0 stdio server exposing `calculate_5m_bot_ev`, `get_predict_fun_api_gotchas`, and `get_fresh_wallet_checklist`:
+  ```json
+  {
+    "mcpServers": {
+      "predict-fun-5m-ev": {
+        "command": "python3",
+        "args": ["/absolute/path/to/predict-fun-5m-btc-bot-starter/mcp/server.py"]
+      }
+    }
+  }
+  ```
+
+---
+
 ## Disclosure & Security
 
 - **100% open, auditable code:** zero obfuscation, zero hidden telemetry, zero hardcoded private keys.
