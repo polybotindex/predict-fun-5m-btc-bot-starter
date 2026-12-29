@@ -2,7 +2,8 @@
 
 Minimal, transparent Python starter kit & **Polymarket 50ms / 2.50% taker fee alternative** for **5-minute BTC / ETH Up-or-Down trading bots** on **Predict.fun (BNB Chain)** — with Polymarket-to-Predict.fun migration notes, day-one API bug fixes (`WS HTTP 400 permessage-deflate`, `HTTP 429 RateLimit-Reset`), a 4-venue 5m EV fee calculator, and a read-only paper-trading WebSocket stream.
 
-> Built & maintained by [PolyBotIndex](https://polybotindex.com/) · Live 4-venue EV calculator: [polybotindex.com/bot-ev-calculator/](https://polybotindex.com/bot-ev-calculator/) · Polymarket vs Predict.fun 5m fee breakdown: [polybotindex.com/predict-fun-vs-polymarket-5m-bot-fees/](https://polybotindex.com/predict-fun-vs-polymarket-5m-bot-fees/) · Full API guide: [polybotindex.com/predict-fun-5m-btc-trading-bot-api-guide/](https://polybotindex.com/predict-fun-5m-btc-trading-bot-api-guide/)
+> **Languages:** English · [Русская версия (README.ru.md — бот на 5-минутки BTC, API и рефкод)](README.ru.md)  
+> Built & maintained by [PolyBotIndex](https://polybotindex.com/) · Live 4-venue EV calculator: [polybotindex.com/bot-ev-calculator/](https://polybotindex.com/bot-ev-calculator/) · Polymarket vs Predict.fun 5m fee breakdown: [polybotindex.com/predict-fun-vs-polymarket-5m-bot-fees/](https://polybotindex.com/predict-fun-vs-polymarket-5m-bot-fees/) · Live volume & liquidity CSV: [`data/liquidity-snapshot.csv`](data/liquidity-snapshot.csv)
 
 ---
 
@@ -83,6 +84,17 @@ This repo ships native agent metadata so coding assistants avoid day-one Predict
     }
   }
   ```
+
+---
+
+## Predict.fun Referral Code & Fee Discount (`0FTJU`)
+
+Per official Predict.fun docs ([`docs.predict.fun/the-basics/predict-fees-and-limits`](https://docs.predict.fun/the-basics/predict-fees-and-limits) and [`docs.predict.fun/knowledge-base/invites`](https://docs.predict.fun/knowledge-base/invites), verified `2026-12-30`):
+- **Maker fee:** `0.00%` + `25%–30%` automatic in-tx maker rebates from `$0` volume.
+- **Taker fee formula:** `TakerFee = Shares × rateBps × min(p, 1 - p)` (`0.018%–2.00%` of notional).
+- **With referral code `0FTJU`** ([predict.fun?ref=0FTJU](https://predict.fun?ref=0FTJU)): multiplies variable taker fees by **`×0.9` (`-10%` fee discount**, cutting the `$0.50` cap from `2.00%` to `1.80%` — direct fee discount, not cashback).
+- **API bots:** bind once on a fresh wallet strictly before trade #1 via `POST /v1/account/referral` with `{"data": {"referralCode": "0FTJU"}}` (or run `python3 preflight.py --bind-ref`).
+- **Disclosure:** `0FTJU` is PolyBotIndex's referral code — it cuts your taker fees by `10%` at zero extra cost and pays PolyBotIndex a `10%` fee share + `10%` Predict Points. You can swap or clear `PREDICT_REFERRAL_CODE` in `.env` at any time.
 
 ---
 
