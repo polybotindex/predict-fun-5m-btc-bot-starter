@@ -1,19 +1,20 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
-  "projectTitle": "Predict.fun 5m Bot Starter v2 (Python client, risk layer, round lifecycle, read-only MCP)",
-  "description": "Python 3.9+ starter for Predict.fun short up/down rounds (5m BTC/ETH, 15m NVDA/MSFT/SPY/AVGO): WebSocket client with forced permessage-deflate, heartbeat, reconnect and REST book resync; stdlib REST client with RateLimit-Reset 429 handling and LEGACY vs PREDICT protocol routing; official PREDICT and LEGACY fee formulas and taker/maker EV; risk layer (dry-run default, idempotent client_order_id, limits, kill-switch, cancel-on-disconnect); round lifecycle and auto-redeem skeleton; read-only MCP server (get_book, get_round_schedule, estimate_ev, compare_venues, get_fee_tape).",
+  "projectTitle": "Predict.fun 5m Bot Starter v2 (Python Client, Fees, Speed Bump, MCP)",
+  "description": "Python 3.9+ starter for Predict.fun 5m BTC/ETH and 15m US stock bots (Polymarket 50ms alternative): API key & EOA/Predict Account JWT auth, existing-wallet -10% referral binding (POST /v1/account/referral), PREDICT vs LEGACY fee formulas, speedBump post-only bypass & AWS Tokyo (ap-northeast-1) VPS guide, forced permessage-deflate WS, 429 RateLimit-Reset, risk layer, and read-only MCP.",
   "folders": ["docs", "skills", "mcp"],
   "excludeFolders": ["fixtures", "tests", ".github"],
   "excludeFiles": ["LICENSE", "README.ru.md"],
   "rules": [
-    "Negotiate RFC 7692 permessage-deflate on wss://ws.predict.fun/ws (Python websockets compression='deflate', aiohttp compress=15, Node ws default on, Go coder/websocket CompressionContextTakeover); the server warns with notice.code=compression_required and will refuse uncompressed handshakes with HTTP 400.",
-    "Echo every WebSocket heartbeat {\"method\":\"heartbeat\",\"data\":X} within 15 s, reconnect immediately on topic=system event=reconnect, and after every reconnect resubscribe and refetch order books from REST (messages are not replayed; order-book messages are full snapshots).",
+    "Enable RFC 7692 permessage-deflate on wss://ws.predict.fun/ws (websockets compression='deflate', aiohttp compress=15, Node ws default on, Go CompressionContextTakeover); uncompressed handshakes get notice.code=compression_required and will fail HTTP 400.",
+    "Echo WS heartbeats {\"method\":\"heartbeat\",\"data\":X} within 15s, reconnect immediately on topic=system event=reconnect, and after every reconnect resubscribe and refetch order books from REST (no replay; books are full snapshots).",
     "Predict.fun HTTP 429 responses have no Retry-After: wait RateLimit-Reset seconds plus jitter; with multiple limits in the structured RateLimit header wait for the exhausted one.",
-    "Read each market's protocol from GET /v1/categories/{categorySlug}: PREDICT markets use POST /v2/orders, sign positionId, no feeRateBps; LEGACY markets use POST /v1/orders, sign onChainId and feeRateBps. Do not cache the protocol forever.",
-    "Predict.fun PREDICT-protocol fee = feeRateBps/1e4 * (p*(1-p))^feeExponent * shares (1.00% of notional at p=0.50 for 200 bps); LEGACY fee = feeRateBps/1e4 * min(p,1-p) * shares (2.00% at 0.50). Read feeRateBps and feeExponent per market.",
-    "PREDICT up/down rounds resolve Up when end price >= start price (never 50/50); LEGACY up/down rounds resolve a flat price 50/50.",
-    "GTD order expiration must be at least 2 minutes ahead, so use IOC/FOK in the last 2 minutes of a 5m round; respect market.speedBump.delayMs.",
-    "Keep LIVE_TRADING=0 (dry-run) unless the operator asks for live trading; route orders through risk.OrderGateway; never bind a referral code silently (only preflight.py --bind-ref with confirmation) and never attach one to orders.",
+    "Read protocol from GET /v1/categories/{categorySlug}: PREDICT markets use POST /v2/orders, sign positionId, no feeRateBps; LEGACY markets use POST /v1/orders, sign onChainId and feeRateBps. Do not cache protocol forever.",
+    "PREDICT fee = feeRateBps/1e4 * (p*(1-p))^feeExponent * shares (1.00% at p=0.50 for 200 bps); LEGACY = feeRateBps/1e4 * min(p,1-p) * shares (2.00% at 0.50). Referral discount = ceil(rate*0.9); POST /v1/account/referral works once on unreferred wallets.",
+    "PREDICT up/down rounds resolve Up when end price >= start price (never 50/50); LEGACY up/down rounds resolve flat as 50/50.",
+    "Speed bump (market.speedBump.delayMs, e.g. 250ms) delays every order except post-only GTD (isPostOnly=true) and removals. GTD expiry must be >=2m ahead (use IOC/FOK or active cancel in final 2m). Servers run in AWS ap-northeast-1 (Tokyo).",
+    "Mainnet requires x-api-key from developers.predict.fun (testnet needs no key — omit header). Wallet JWT lasts 24h; Predict Account smart wallets must sign via SDK signPredictAccountMessage with the /portfolio address as signer.",
+    "Keep LIVE_TRADING=0 (dry-run) unless asked; route orders through risk.OrderGateway; never bind a referral code silently (only opt-in preflight.py --bind-ref with confirmation) and never attach one to orders.",
     "The MCP server must stay read-only: no private keys, no JWT, no order, cancel or redeem tools."
   ]
 }

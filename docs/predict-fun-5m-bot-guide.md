@@ -129,3 +129,9 @@ The API computes the order hash; re-sending the same signed order returns `creat
 ## 8. MCP server
 
 `mcp/server.py` exposes read-only tools (`get_book`, `get_round_schedule`, `estimate_ev`, `compare_venues`, `get_fee_tape`, `calculate_5m_bot_ev`, `get_predict_fun_api_gotchas`, `get_fresh_wallet_checklist`). No JWT, no private key, no order/cancel/redeem tools. Docker image for Glama: see the repo `Dockerfile`.
+
+## 9. Topic-specific guides
+
+- [api-key-and-auth.md](api-key-and-auth.md) — API keys (`developers.predict.fun`), EOA vs Predict Account JWT flow, and one-time referral binding (`POST /v1/account/referral`) on fresh or existing unreferred wallets
+- [fees-and-existing-wallet-discount.md](fees-and-existing-wallet-discount.md) — PREDICT vs LEGACY fee math, `GET /v2/orders/fee-estimate` collateral lock, and −10% taker savings
+- [taker-delay-and-vps-latency.md](taker-delay-and-vps-latency.md) — `market.speedBump` taker delay, post-only `GTD` bypass, and AWS Tokyo (`ap-northeast-1`) VPS selection

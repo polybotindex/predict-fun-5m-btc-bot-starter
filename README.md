@@ -69,6 +69,10 @@ Testnet has no 5m or stock series today, so those rows show a **computed** epoch
 | [`fixtures/testnet/`](fixtures/testnet) | real public testnet responses for offline tests/demo | — |
 | [`data/fee-tape.example.json`](data/fee-tape.example.json) | `polybotindex.fee-tape/v1` schema for measured fees | — |
 | [`data/liquidity-snapshot.csv`](data/liquidity-snapshot.csv) | timestamped volume / book-depth snapshot across venues | — |
+| [`docs/predict-fun-5m-bot-guide.md`](docs/predict-fun-5m-bot-guide.md) | full REST, WebSocket, protocol routing & short-round lifecycle reference | — |
+| [`docs/api-key-and-auth.md`](docs/api-key-and-auth.md) | API key (`developers.predict.fun`), EOA & Predict Account JWT auth, `POST /v1/account/referral` (fresh or existing unreferred wallets) | — |
+| [`docs/fees-and-existing-wallet-discount.md`](docs/fees-and-existing-wallet-discount.md) | PREDICT vs LEGACY fee formulas, `GET /v2/orders/fee-estimate`, and −10% taker discount without changing wallets | — |
+| [`docs/taker-delay-and-vps-latency.md`](docs/taker-delay-and-vps-latency.md) | `speedBump` taker delay, post-only `GTD` bypass, 2-minute rule, and AWS Tokyo (`ap-northeast-1`) VPS routing | — |
 
 ---
 
