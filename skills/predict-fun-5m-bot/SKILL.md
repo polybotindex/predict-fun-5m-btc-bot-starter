@@ -28,7 +28,7 @@ python3 client.py <market_id>   # ContractProfile + book (add PREDICT_API_KEY fo
 |---|---|---:|---|
 | PREDICT | `rate/1e4 × (p(1−p))^exp × shares` | 1.00% of notional | paid in USDT on top of a bid; most new markets incl. up/down rounds |
 | LEGACY | `rate/1e4 × min(p,1−p) × shares` | 2.00% of notional | taken in shares on buys |
-| any + referral | rate × 0.9, rounded up to a whole bp | 0.90% (PREDICT) | only if the wallet bound a code before trade #1 |
+| any + referral | rate × 0.9, rounded up to a whole bp | 0.90% (PREDICT) | once a referral code is bound via `POST /v1/account/referral` (sets once if none is already set) |
 
 ```python
 from fee_ev import estimate_ev, compare_venues

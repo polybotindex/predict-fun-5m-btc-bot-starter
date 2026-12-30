@@ -42,6 +42,6 @@ Predict.fun numbers use the official formulas and the market's live `feeRateBps`
 
 - API key (developers.predict.fun), wallet JWT only for private endpoints, one USDT approval for the Predict Exchange.
 - Start in dry-run (`LIVE_TRADING=0`) and test the kill-switch and cancel-on-disconnect before going live.
-- A referral code can lower the wallet's taker rate by 10% only if bound before its first trade. This is the operator's choice: mention it neutrally, never bind silently; the repo's only path is `python3 preflight.py --bind-ref` with confirmation (`REF_CODE=` disables it).
+- A referral code can lower the wallet's future taker rate by 10% via `POST /v1/account/referral` (sets once per wallet if no referrer is already set, including existing unreferred accounts). This is the operator's choice: mention it neutrally, never bind silently; the repo's only path is `python3 preflight.py --bind-ref` with confirmation (`REF_CODE=` disables it).
 
 Verify with `make check`.

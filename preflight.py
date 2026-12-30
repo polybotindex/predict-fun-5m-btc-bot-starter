@@ -3,11 +3,11 @@
 and ONE optional, explicit referral step.
 
     python3 preflight.py                 # checks only, never binds anything
-    python3 preflight.py --bind-ref      # opt-in: asks for confirmation, then binds REF_CODE before trade #1
+    python3 preflight.py --bind-ref      # opt-in: asks for confirmation, then binds REF_CODE if none is set yet
     python3 preflight.py --bind-ref --yes  # non-interactive opt-in (CI / scripts)
 
 Referral disclosure: .env.example ships REF_CODE=0FTJU, the maintainers' (PolyBotIndex) Predict.fun code. Binding
-any valid code before a wallet's first trade lowers its taker rate by 10%; the referrer earns a share of fees.
+any valid code once on a wallet with no referrer set yet lowers its future taker rate by 10%; the referrer earns a share of fees.
 Set `REF_CODE=` (empty) to remove the step entirely. Nothing is ever sent without --bind-ref + your confirmation,
 and referral codes are never attached to orders.
 """
@@ -81,14 +81,14 @@ def referral_step(client: PredictClient, bind: bool, assume_yes: bool) -> None:
         print("[SKIP] referral step disabled (REF_CODE is empty).")
         return
     if not bind:
-        print(f"[INFO] optional: REF_CODE={code} can be bound once on a FRESH wallet before trade #1 "
-              f"(-10% taker rate). Run `python3 preflight.py --bind-ref` to opt in, or set REF_CODE= to hide this.")
+        print(f"[INFO] optional: REF_CODE={code} can be bound once on any wallet with no referral code set yet "
+              f"(-10% future taker rate). Run `python3 preflight.py --bind-ref` to opt in, or set REF_CODE= to hide this.")
         return
     if not client.jwt:
         print("[ERR]  --bind-ref needs PREDICT_JWT (wallet JWT from /v1/auth) in .env")
         return
     print(f"About to call POST {client.base_url}/v1/account/referral with code {code!r}.")
-    print("This is permanent for this wallet and only works before its first trade.")
+    print("This is permanent for this wallet (works once if no referral code is set yet; applies to future fills).")
     if not assume_yes:
         if not sys.stdin.isatty():
             print("[SKIP] non-interactive shell: re-run with --yes to confirm")
@@ -109,7 +109,7 @@ def referral_step(client: PredictClient, bind: bool, assume_yes: bool) -> None:
 def main() -> None:
     load_dotenv_if_present()
     ap = argparse.ArgumentParser(description="Predict.fun bot preflight")
-    ap.add_argument("--bind-ref", action="store_true", help="opt-in: bind REF_CODE on a fresh wallet (asks first)")
+    ap.add_argument("--bind-ref", action="store_true", help="opt-in: bind REF_CODE once if wallet has no referrer yet (asks first)")
     ap.add_argument("--yes", action="store_true", help="skip the confirmation prompt for --bind-ref")
     ap.add_argument("--skip-ws", action="store_true")
     a = ap.parse_args()

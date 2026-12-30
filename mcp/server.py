@@ -332,8 +332,8 @@ def t_fresh_wallet_checklist(a: Dict[str, Any]) -> Dict[str, Any]:
             "Approve USDT for the Predict Exchange once; bids pay the fee ON TOP of spend (hold extra USDT).",
             "Route each market by its category protocol (PREDICT vs LEGACY) before signing.",
             "Run dry-run first: LIVE_TRADING stays 0 until risk limits and kill-switch are tested.",
-            "Optional, operator's choice only: a referral code is bound once per wallet before trade #1 and lowers "
-            "the taker rate by 10% (rounded up to a whole bp). Never bind it silently.",
+            "Optional, operator's choice only: POST /v1/account/referral sets a referral code once per wallet if none is already set "
+            "(works on fresh or existing unreferred wallets) and lowers all future taker fees by 10% (rounded up to a whole bp). Never bind it silently.",
         ],
         "optional_referral_snippet": (
             "curl -X POST 'https://api.predict.fun/v1/account/referral' \\\n"
