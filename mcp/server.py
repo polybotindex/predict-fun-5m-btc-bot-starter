@@ -1,302 +1,427 @@
 #!/usr/bin/env python3
-"""Zero-dependency local MCP server (JSON-RPC 2.0 over stdio) for 5-minute prediction-market bots.
+"""Read-only MCP server (JSON-RPC 2.0 over stdio, Python 3.9+ stdlib only) for 5m/15m prediction-market bots.
 
-Exposes 3 read-only engineering tools to Claude Code, Cursor, Codex, Windsurf, and Antigravity:
-  1. calculate_5m_bot_ev         — Exact 4-venue 30-day fee burn & net P&L (Predict.fun, Polymarket, Limitless, Opinion)
-  2. get_predict_fun_api_gotchas — Verified Dec 2026 API/WS bug fixes (WS 400 permessage-deflate, 429 RateLimit-Reset, dual contracts)
-  3. get_fresh_wallet_checklist  — Transparent pre-trade checklist & opt-in POST /v1/account/referral command (-10% taker x0.9)
+Tools (all read-only — no private keys, no JWT, no order placement, no cancels, no telemetry):
+  get_book              live Predict.fun order book + LEGACY/PREDICT contract profile for a market
+  get_round_schedule    active/next rounds for 5m BTC/ETH and 15m NVDA/MSFT/SPY/AVGO (+ timings, tie rule)
+  estimate_ev           taker/maker EV, fee and break-even prob for one trade (official Predict formulas)
+  compare_venues        same clip across Predict (PREDICT/LEGACY), Polymarket, Limitless, Opinion
+  get_fee_tape          measured fees from a fee-tape JSON vs model fees (local file or FEE_TAPE_URL)
+  calculate_5m_bot_ev   30-day fee burn & net P&L table (v1-compatible)
+  get_predict_fun_api_gotchas   verified API/WS production fixes
+  get_fresh_wallet_checklist    pre-trade #1 checklist (referral binding is an explicit operator choice)
 
-Zero external dependencies (Python 3.9+ stdlib only), zero private keys, zero hidden network calls.
+Network: testnet by default (no key). Set PREDICT_NETWORK=mainnet + PREDICT_API_KEY (a read-only API key, not a
+wallet key) for mainnet books. PREDICT_OFFLINE=1 serves bundled real testnet snapshots (CI / sandboxes).
 
-Example MCP config (Claude Desktop / Cursor / Claude Code):
-{
-  "mcpServers": {
-    "predict-fun-5m-ev": {
-      "command": "python3",
-      "args": ["/path/to/predict-fun-5m-btc-bot-starter/mcp/server.py"]
-    }
-  }
-}
+{"mcpServers": {"predict-fun-5m-ev": {"command": "python3", "args": ["/abs/path/to/repo/mcp/server.py"]}}}
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
-from typing import Any
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
 
-PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "predict-fun-5m-bot-ev", "version": "1.0.0"}
-DEFAULT_REF_CODE = "0FTJU"
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-TOOLS: list[dict[str, Any]] = [
-    {
-        "name": "calculate_5m_bot_ev",
-        "description": (
-            "Calculate exact 30-day taker fee burn, break-even edge, and net P&L for a 5-minute or 15-minute "
-            "prediction-market trading bot across Predict.fun (with -10% API ref vs no code), Polymarket 5m short-crypto, "
-            "Limitless COLLATERAL, and Opinion Trade ($0.25 floor)."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "clips_per_day": {"type": "integer", "minimum": 1, "default": 200, "description": "Daily order count (max 288 5m windows/day)"},
-                "size_usd": {"type": "number", "minimum": 1, "default": 100.0, "description": "Average order notional in USD"},
-                "price": {"type": "number", "minimum": 0.01, "maximum": 0.99, "default": 0.50, "description": "Average entry share price p (0.01..0.99)"},
-                "taker_share": {"type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0, "description": "Fraction of taker fills (0.0..1.0; remainder = 0% maker)"},
-                "edge_bps": {"type": "number", "default": 210.0, "description": "Gross pre-fee strategy edge in basis points (e.g. 210 = +2.10%)"},
-            },
-        },
-    },
-    {
-        "name": "get_predict_fun_api_gotchas",
-        "description": (
-            "Return verified late-2026 Predict.fun, Polymarket, and Limitless API/WebSocket production bug fixes "
-            "(wss://ws.predict.fun/ws HTTP 400 permessage-deflate by language, HTTP 429 RateLimit-Reset, LEGACY vs PREDICT contracts, Chainlink tie rule)."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "client_stack": {
-                    "type": "string",
-                    "enum": ["all", "python-websockets", "python-aiohttp", "node-ws", "rust", "go"],
-                    "default": "all",
-                    "description": "Filter WebSocket RFC 7692 permessage-deflate fix for a specific stack.",
-                }
-            },
-        },
-    },
-    {
-        "name": "get_fresh_wallet_checklist",
-        "description": (
-            "Return the transparent pre-trade #1 fresh bot wallet checklist for Predict.fun, including the opt-in "
-            "POST /v1/account/referral curl snippet that permanently cuts variable taker fees by 10% (x0.9)."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "referral_code": {
-                    "type": "string",
-                    "default": DEFAULT_REF_CODE,
-                    "description": "Referral code to insert in the opt-in curl template (defaults to verified -10% code 0FTJU; user may supply their own).",
-                }
-            },
-        },
-    },
+from client import (NETWORKS, PredictAPIError, PredictClient, fixtures_captured_at,  # noqa: E402
+                    load_dotenv_if_present, resolve_network)
+from fee_ev import (MARKET_TARGETS, PROTOCOLS, ROLES, VENUES, compare_venues, estimate_ev,  # noqa: E402
+                    predict_protocol_fee, legacy_protocol_fee, venue_taker_fee)
+from round_lifecycle import DEFAULT_TARGETS, TARGETS, RoundTracker  # noqa: E402
+
+SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+SERVER_INFO = {"name": "predict-fun-5m-bot-ev", "version": "2.0.0"}
+REPO_URL = "https://github.com/polybotindex/predict-fun-5m-btc-bot-starter"
+
+RO = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True}
+
+
+def _tool(name: str, description: str, props: Dict[str, Any], required: Optional[List[str]] = None,
+          open_world: bool = False) -> Dict[str, Any]:
+    schema: Dict[str, Any] = {"type": "object", "properties": props, "additionalProperties": False}
+    if required:
+        schema["required"] = required
+    return {"name": name, "description": description, "inputSchema": schema,
+            "annotations": {**RO, "openWorldHint": open_world, "title": name.replace("_", " ")}}
+
+
+NETWORK_PROP = {"type": "string", "enum": ["testnet", "mainnet"],
+                "description": "Default: PREDICT_NETWORK env, else testnet (mainnet needs PREDICT_API_KEY env)."}
+
+TOOLS: List[Dict[str, Any]] = [
+    _tool("get_book",
+          "Live Predict.fun order book (Yes side + derived No side) for a market id, with its contract profile: "
+          "LEGACY vs PREDICT protocol, fee model/rate/exponent, tick, speed bump, tie rule, order endpoint.",
+          {"market_id": {"type": "integer", "minimum": 1, "description": "Predict.fun market id"},
+           "depth": {"type": "integer", "minimum": 1, "maximum": 50, "default": 5},
+           "network": NETWORK_PROP},
+          ["market_id"], open_world=True),
+    _tool("get_round_schedule",
+          "Active and next rounds of short up/down series (5m BTC/ETH, 15m NVDA/MSFT/SPY/AVGO, ...): market ids, "
+          "start/end, phase, entry cutoff, expected resolution time, GTD 2-min expiry hint, tie rule, last winners. "
+          "Falls back to a computed epoch-aligned schedule when the network has no such series.",
+          {"targets": {"type": "array", "items": {"type": "string", "enum": sorted(TARGETS)},
+                       "default": list(DEFAULT_TARGETS)},
+           "rounds": {"type": "integer", "minimum": 1, "maximum": 10, "default": 2},
+           "network": NETWORK_PROP},
+          open_world=True),
+    _tool("estimate_ev",
+          "EV of buying an outcome at `price` when you think it wins with probability `prob`: fee, net EV, "
+          "break-even probability. Predict.fun uses the official PREDICT ((p(1-p))^exp) or LEGACY (min(p,1-p)) "
+          "formula; other venues are documented models. For the other side pass its own price and 1-prob.",
+          {"price": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+           "prob": {"type": "number", "minimum": 0, "maximum": 1},
+           "size": {"type": "number", "exclusiveMinimum": 0, "description": "USD notional"},
+           "venue": {"type": "string", "enum": list(VENUES), "default": "predict"},
+           "role": {"type": "string", "enum": list(ROLES), "default": "taker"},
+           "protocol": {"type": "string", "enum": list(PROTOCOLS), "default": "PREDICT"},
+           "fee_rate_bps": {"type": "number", "minimum": 0, "maximum": 1000, "default": 200},
+           "fee_exponent": {"type": "number", "minimum": 1, "maximum": 10, "default": 1},
+           "referral": {"type": "boolean", "default": False, "description": "apply the -10% referral taker discount"}},
+          ["price", "prob", "size"]),
+    _tool("compare_venues",
+          "Same clip on Predict.fun (PREDICT and LEGACY protocol, with/without referral), Polymarket, Limitless and "
+          "Opinion: fee per clip, break-even prob, net EV per clip and per month.",
+          {"market": {"type": "string", "enum": sorted(MARKET_TARGETS), "default": "btc-5m"},
+           "price": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.5},
+           "prob": {"type": "number", "minimum": 0, "maximum": 1, "description": "default = price (zero edge)"},
+           "size": {"type": "number", "exclusiveMinimum": 0, "default": 100},
+           "clips_per_day": {"type": "integer", "minimum": 1, "default": 200},
+           "fee_rate_bps": {"type": "number", "minimum": 0, "maximum": 1000, "default": 200},
+           "fee_exponent": {"type": "number", "minimum": 1, "maximum": 10, "default": 1}}),
+    _tool("get_fee_tape",
+          "Measured fees from a fee-tape JSON (polybotindex.fee-tape/v1): each fill vs the model fee, deviation in "
+          "bps, verified receipts only counted when verified=true. Source: FEE_TAPE_URL, FEE_TAPE_PATH, "
+          "data/fee-tape.json, else the bundled schema example.",
+          {"venue": {"type": "string", "enum": list(VENUES)},
+           "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50}},
+          open_world=True),
+    _tool("calculate_5m_bot_ev",
+          "30-day taker fee burn, break-even and net P&L for a 5m/15m bot across venues (v1-compatible inputs).",
+          {"clips_per_day": {"type": "integer", "minimum": 1, "default": 200},
+           "size_usd": {"type": "number", "minimum": 1, "default": 100.0},
+           "price": {"type": "number", "minimum": 0.01, "maximum": 0.99, "default": 0.5},
+           "taker_share": {"type": "number", "minimum": 0, "maximum": 1, "default": 1.0},
+           "edge_bps": {"type": "number", "default": 210.0},
+           "fee_rate_bps": {"type": "number", "minimum": 0, "maximum": 1000, "default": 200},
+           "fee_exponent": {"type": "number", "minimum": 1, "maximum": 10, "default": 1}}),
+    _tool("get_predict_fun_api_gotchas",
+          "Verified Predict.fun API/WebSocket production fixes: permessage-deflate (by client stack), heartbeat, "
+          "reconnect notices, 429 RateLimit-Reset, LEGACY vs PREDICT routing, fees, tie rule, GTD expiry, speed bump.",
+          {"client_stack": {"type": "string", "default": "all",
+                            "enum": ["all", "python-websockets", "python-aiohttp", "node-ws", "go", "rust"]}}),
+    _tool("get_fresh_wallet_checklist",
+          "Pre-trade #1 checklist for a fresh Predict.fun bot wallet (API key, JWT, approvals, protocol routing, "
+          "risk limits, optional referral binding that only the operator may choose).",
+          {"referral_code": {"type": "string", "default": "",
+                             "description": "Optional code to template into the opt-in snippet. Empty = placeholder."}}),
 ]
+TOOL_NAMES = {t["name"] for t in TOOLS}
 
 
-def _calc_ev(args: dict[str, Any]) -> dict[str, Any]:
-    clips = int(args.get("clips_per_day", 200))
-    size = float(args.get("size_usd", 100.0))
-    p = float(args.get("price", 0.50))
-    taker_share = float(args.get("taker_share", 1.0))
-    edge_bps = float(args.get("edge_bps", 210.0))
+# ---------------------------------------------------------------------------------------------------------------
 
-    if not (0.01 <= p <= 0.99):
-        raise ValueError("price must be between 0.01 and 0.99")
-    if not (0.0 <= taker_share <= 1.0):
-        raise ValueError("taker_share must be between 0.0 and 1.0")
-
-    fills_mo = clips * 30
-    vol_mo = fills_mo * size
-    taker_fills = fills_mo * taker_share
-    taker_vol = vol_mo * taker_share
-    gross_alpha = vol_mo * (edge_bps / 10_000.0)
-
-    pf_rate_base = (0.02 * min(p, 1.0 - p)) / p
-    pf_rate_ref = pf_rate_base * 0.9
-    pm_rate = 0.05 * (1.0 - p)
-    lim_rate = 0.05 * (1.0 - p)
-    op_clip_fee = max(0.25, size * 0.01)
-
-    pf_fee_base = taker_vol * pf_rate_base
-    pf_fee_ref = taker_vol * pf_rate_ref
-    pm_fee = taker_vol * pm_rate
-    lim_fee = taker_vol * lim_rate
-    op_fee = taker_fills * op_clip_fee
-
-    return {
-        "inputs": {
-            "clips_per_day": clips,
-            "size_usd": size,
-            "price": p,
-            "taker_share": taker_share,
-            "edge_bps": edge_bps,
-            "monthly_volume_usd": round(vol_mo, 2),
-            "gross_alpha_usd": round(gross_alpha, 2),
-        },
-        "venues": [
-            {
-                "venue": f"Predict.fun (-10% API ref {DEFAULT_REF_CODE})",
-                "effective_taker_pct": round(pf_rate_ref * 100.0, 4),
-                "monthly_fee_usd": round(pf_fee_ref, 2),
-                "monthly_net_pnl_usd": round(gross_alpha - pf_fee_ref, 2),
-                "maker_rebates": "0% maker + 25%-30% auto in-tx USDT rebates from $0 vol + Venus yield",
-            },
-            {
-                "venue": "Predict.fun (no referral code)",
-                "effective_taker_pct": round(pf_rate_base * 100.0, 4),
-                "monthly_fee_usd": round(pf_fee_base, 2),
-                "monthly_net_pnl_usd": round(gross_alpha - pf_fee_base, 2),
-                "note": f"Overpays ${round(pf_fee_base - pf_fee_ref, 2):,.2f}/mo (+11.1% extra taker drag forever)",
-            },
-            {
-                "venue": "Polymarket (5m short-crypto 0.05 rate)",
-                "effective_taker_pct": round(pm_rate * 100.0, 4),
-                "monthly_fee_usd": round(pm_fee, 2),
-                "monthly_net_pnl_usd": round(gross_alpha - pm_fee, 2),
-                "maker_rebates": "0% maker; $0 rebates under $200k rolling 30d weighted volume",
-            },
-            {
-                "venue": "Limitless Exchange (COLLATERAL 5%*(1-p))",
-                "effective_taker_pct": round(lim_rate * 100.0, 4),
-                "monthly_fee_usd": round(lim_fee, 2),
-                "monthly_net_pnl_usd": round(gross_alpha - lim_fee, 2),
-                "note": "Run 0% passive maker only (zero trader ref cut)",
-            },
-            {
-                "venue": "Opinion Trade ($0.25 min taker floor)",
-                "effective_taker_pct": round((op_clip_fee / size) * 100.0, 4),
-                "monthly_fee_usd": round(op_fee, 2),
-                "monthly_net_pnl_usd": round(gross_alpha - op_fee, 2),
-                "note": "Hard $0.25 floor wrecks <$25 taker clips; 50% maker rebates (15 req/s REST cap)",
-            },
-        ],
-        "savings_predict_ref_vs_base_monthly_usd": round(pf_fee_base - pf_fee_ref, 2),
-        "savings_predict_ref_vs_polymarket_monthly_usd": round(pm_fee - pf_fee_ref, 2),
-        "interactive_calculator_url": "https://polybotindex.com/bot-ev-calculator/",
-    }
+def _client(network: Optional[str] = None) -> PredictClient:
+    """Read-only client: never a JWT, never allow_writes."""
+    if os.getenv("PREDICT_OFFLINE", "").strip() == "1":
+        return PredictClient.offline(jwt="", max_retries=1)
+    net = resolve_network()
+    name = (network or net["name"]).lower()
+    if name not in NETWORKS:
+        raise ValueError(f"network must be one of {sorted(NETWORKS)}")
+    if name == "mainnet" and not net["api_key"]:
+        raise ValueError("mainnet needs PREDICT_API_KEY in the MCP server env (read-only API key, not a wallet key); "
+                         "or use network=testnet")
+    base = net["rest"] if name == net["name"] else NETWORKS[name]["rest"]
+    return PredictClient(base_url=base, api_key=net["api_key"] if name == "mainnet" else "", jwt="",
+                         timeout=8.0, max_retries=2, allow_writes=False)
 
 
-def _api_gotchas(args: dict[str, Any]) -> dict[str, Any]:
-    stack = args.get("client_stack", "all")
-    ws_fixes = {
-        "python-websockets": 'websockets.connect("wss://ws.predict.fun/ws", compression="deflate", additional_headers={"x-api-key": api_key})',
-        "python-aiohttp": 'session.ws_connect("wss://ws.predict.fun/ws", compress=15, headers={"x-api-key": api_key})  # aiohttp defaults to compress=0 -> HTTP 400!',
-        "node-ws": 'new WebSocket("wss://ws.predict.fun/ws", { perMessageDeflate: true, headers: { "x-api-key": apiKey } })  # native Node WS requires v22.3+',
-        "rust": "Enable permessage-deflate negotiation or use a WS crate supporting RFC 7692; plain tokio-tungstenite without deflate fails handshake with HTTP 400.",
-        "go": 'websocket.Dial(ctx, "wss://ws.predict.fun/ws", &websocket.DialOptions{CompressionMode: websocket.CompressionContextTakeover})',
-    }
-    selected_ws = ws_fixes if stack == "all" else {stack: ws_fixes[stack]}
-    return {
-        "predict_fun": {
-            "ws_http_400_fix": {
-                "cause": "wss://ws.predict.fun/ws strictly requires RFC 7692 permessage-deflate during Upgrade handshake.",
-                "fixes": selected_ws,
-                "heartbeat": 'Echo server {"type":"M","topic":"heartbeat","data":X} with {"method":"heartbeat","data":X}.',
-            },
-            "http_429_rate_limit": {
-                "limits": "500 req/min trade cap, 40 req/s burst",
-                "gotcha": "Retry-After header is omitted on HTTP 429.",
-                "fix": "Parse RateLimit-Reset (or X-RateLimit-Reset) header handling both epoch timestamps and delta seconds.",
-            },
-            "dual_contracts": "Inspect LEGACY vs PREDICT contract version per market before EIP-712 signing.",
-            "settlement_5m": "5m BTC/ETH Up/Down markets settle on Chainlink Data Streams; exact flat ties settle as tie (not default Up).",
-        },
-        "cross_venue": {
-            "polymarket": "Use unified polymarket-client (V1 CTF + V2 ExchangeV3); Maker Rebates pay $0 under $200k rolling 30d wV.",
-            "limitless": "HMAC-SHA256 must include ?query params; fix 400 Signer mismatch via PUT /profiles {tradeWalletOption:'eoa'}; sign feeRateBps: 0 on COLLATERAL.",
-        },
-        "docs_url": "https://polybotindex.com/predict-fun-5m-btc-trading-bot-api-guide/",
-    }
+def _now_fn() -> Callable[[], float]:
+    import time
+
+    return fixtures_captured_at if os.getenv("PREDICT_OFFLINE", "").strip() == "1" else time.time
 
 
-def _fresh_wallet_checklist(args: dict[str, Any]) -> dict[str, Any]:
-    code = str(args.get("referral_code") or DEFAULT_REF_CODE).strip() or DEFAULT_REF_CODE
-    return {
-        "rule": "Predict.fun locks referral attribution permanently at trade #1. Ask the operator for explicit consent before calling POST /v1/account/referral; never bind silently.",
-        "impact": "Applies permanent x0.9 (-10%) taker fee multiplier (2.00% -> 1.80% peak at <= $0.50; saves $1,200/mo on 200x$100/day).",
-        "opt_in_curl": (
-            "curl -X POST 'https://api.predict.fun/v1/account/referral' \\\n"
-            "  -H 'x-api-key: YOUR_PREDICT_API_KEY' \\\n"
-            "  -H 'Authorization: Bearer YOUR_WALLET_JWT' \\\n"
-            "  -H 'Content-Type: application/json; charset=utf-8' \\\n"
-            f'  -d \'{{"data": {{"referralCode": "{code}"}}}}\''
-        ),
-        "expected_status": "HTTP 201 Created (locks -10% taker multiplier permanently on this fresh wallet)",
-        "web_link": f"https://predict.fun?ref={code}",
-        "starter_repo": "https://github.com/polybotindex/predict-fun-5m-btc-bot-starter",
-    }
+def t_get_book(a: Dict[str, Any]) -> Dict[str, Any]:
+    c = _client(a.get("network"))
+    mid = int(a["market_id"])
+    depth = int(a.get("depth", 5))
+    market = c.get_market(mid)
+    prof = c.detect_contract(market)
+    book = c.get_orderbook(mid)
+    yes = book.summary(depth)
+    no = book.no_side().summary(depth)
+    out = {"network_base": c.base_url, "market": {"id": mid, "title": market.get("title"),
+                                                   "question": market.get("question"),
+                                                   "outcomes": [o.get("name") for o in market.get("outcomes") or []]},
+           "contract": prof.to_dict(), "yes_book": yes, "no_book": {k: no[k] for k in ("best_bid", "best_ask", "mid",
+                                                                                     "spread", "bids", "asks")},
+           "rate_budget": {"remaining": c.budget.remaining, "limit": c.budget.limit, "reset_s": c.budget.reset_s}}
+    if book.best_ask:
+        ev = estimate_ev(book.best_ask, book.best_ask, 100, "predict", "taker",
+                         protocol=prof.protocol if prof.protocol in PROTOCOLS else "PREDICT",
+                         fee_rate_bps=prof.fee_rate_bps or 200, fee_exponent=prof.fee_exponent or 1)
+        out["taker_buy_yes_at_ask"] = {"fee_pct_of_notional": round(ev.fee_pct_of_notional, 4),
+                                       "breakeven_prob": round(ev.breakeven_prob, 4)}
+    return out
 
 
-def handle_request(req: dict[str, Any]) -> dict[str, Any] | None:
-    req_id = req.get("id")
-    method = req.get("method", "")
-    params = req.get("params") or {}
+def t_get_round_schedule(a: Dict[str, Any]) -> Dict[str, Any]:
+    c = _client(a.get("network"))
+    tracker = RoundTracker(c, now=_now_fn())
+    targets = a.get("targets") or list(DEFAULT_TARGETS)
+    n = int(a.get("rounds", 2))
+    return {"network_base": c.base_url, "offline": os.getenv("PREDICT_OFFLINE") == "1",
+            "schedules": [tracker.schedule(t, n) for t in targets]}
 
-    if method == "notifications/initialized" or req_id is None and method.startswith("notifications/"):
+
+def t_estimate_ev(a: Dict[str, Any]) -> Dict[str, Any]:
+    res = estimate_ev(float(a["price"]), float(a["prob"]), float(a["size"]), a.get("venue", "predict"),
+                      a.get("role", "taker"), protocol=a.get("protocol", "PREDICT"),
+                      fee_rate_bps=float(a.get("fee_rate_bps", 200)), fee_exponent=float(a.get("fee_exponent", 1)),
+                      referral=bool(a.get("referral", False)))
+    d = res.to_dict()
+    d["verdict"] = "positive EV after fees" if res.net_ev_usd > 0 else "no trade: EV <= 0 after fees"
+    return d
+
+
+def t_compare_venues(a: Dict[str, Any]) -> Dict[str, Any]:
+    return compare_venues(a.get("market", "btc-5m"), float(a.get("price", 0.5)),
+                          float(a["prob"]) if a.get("prob") is not None else None, float(a.get("size", 100)),
+                          int(a.get("clips_per_day", 200)), fee_rate_bps=float(a.get("fee_rate_bps", 200)),
+                          fee_exponent=float(a.get("fee_exponent", 1)))
+
+
+def _load_fee_tape() -> Dict[str, Any]:
+    url = os.getenv("FEE_TAPE_URL", "").strip()
+    if url:
+        if not url.startswith("https://"):
+            raise ValueError("FEE_TAPE_URL must be https://")
+        req = urllib.request.Request(url, headers={"User-Agent": f"predict-5m-bot-starter-mcp/{SERVER_INFO['version']}"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return {"source": url, **json.loads(r.read(2_000_000).decode())}
+    for p in (os.getenv("FEE_TAPE_PATH", ""), str(ROOT / "data" / "fee-tape.json"),
+              str(ROOT / "data" / "fee-tape.example.json")):
+        if p and Path(p).is_file():
+            return {"source": p, **json.loads(Path(p).read_text(encoding="utf-8"))}
+    raise FileNotFoundError("no fee tape found (set FEE_TAPE_PATH or FEE_TAPE_URL)")
+
+
+def _model_fee(e: Dict[str, Any]) -> Optional[float]:
+    try:
+        price, shares = float(e["price"]), float(e["shares"])
+        venue = str(e.get("venue", "predict")).lower()
+        if str(e.get("role", "taker")) == "maker":
+            return 0.0
+        if venue == "predict":
+            rate = float(e.get("fee_rate_bps") or 200)
+            if e.get("referral"):
+                import math
+                rate = math.ceil(rate * 0.9 - 1e-9)
+            if str(e.get("protocol", "PREDICT")).upper() == "LEGACY":
+                return legacy_protocol_fee(price, shares, rate)
+            return predict_protocol_fee(price, shares, rate, float(e.get("fee_exponent") or 1))
+        return venue_taker_fee(venue, price, shares)
+    except (KeyError, TypeError, ValueError):
         return None
 
+
+def t_get_fee_tape(a: Dict[str, Any]) -> Dict[str, Any]:
+    tape = _load_fee_tape()
+    entries = tape.get("entries") or []
+    venue = a.get("venue")
+    if venue:
+        entries = [e for e in entries if str(e.get("venue", "")).lower() == venue]
+    rows = []
+    for e in entries[: int(a.get("limit", 50))]:
+        model = _model_fee(e)
+        measured = e.get("fee_usdt")
+        notional = float(e.get("price") or 0) * float(e.get("shares") or 0)
+        dev_bps = None
+        if model is not None and measured is not None and notional > 0:
+            dev_bps = round((float(measured) - model) / notional * 10_000, 3)
+        rows.append({**e, "model_fee_usdt": None if model is None else round(model, 6),
+                     "deviation_bps_of_notional": dev_bps})
+    verified = [r for r in rows if r.get("verified") is True and r.get("tx_hash")]
+    return {"source": tape.get("source"), "schema": tape.get("schema"),
+            "status": "verified receipts present" if verified else "example/unverified only — no on-chain receipts yet",
+            "verified_count": len(verified), "rows": rows}
+
+
+def t_calculate_5m_bot_ev(a: Dict[str, Any]) -> Dict[str, Any]:
+    clips, size = int(a.get("clips_per_day", 200)), float(a.get("size_usd", 100.0))
+    price, share = float(a.get("price", 0.5)), float(a.get("taker_share", 1.0))
+    edge_bps = float(a.get("edge_bps", 210.0))
+    if not 0 <= share <= 1:
+        raise ValueError("taker_share must be between 0 and 1")
+    fills_mo, vol_mo = clips * 30, clips * 30 * size
+    gross = vol_mo * edge_bps / 10_000
+    rows = []
+    for row in compare_venues("btc-5m", price, None, size, clips, fee_rate_bps=float(a.get("fee_rate_bps", 200)),
+                              fee_exponent=float(a.get("fee_exponent", 1)))["venues"]:
+        fee_mo = row["fee_per_clip_usd"] * fills_mo * share
+        rows.append({"venue": row["venue"], "effective_taker_pct": row["fee_pct_of_notional"],
+                     "monthly_fee_usd": round(fee_mo, 2), "monthly_net_pnl_usd": round(gross - fee_mo, 2)})
+    return {"inputs": {"clips_per_day": clips, "size_usd": size, "price": price, "taker_share": share,
+                       "edge_bps": edge_bps, "monthly_volume_usd": round(vol_mo, 2), "gross_alpha_usd": round(gross, 2)},
+            "venues": rows, "interactive_calculator_url": "https://polybotindex.com/bot-ev-calculator/"}
+
+
+def t_api_gotchas(a: Dict[str, Any]) -> Dict[str, Any]:
+    stack = a.get("client_stack", "all")
+    ws_fixes = {
+        "python-websockets": 'websockets.connect(url, compression="deflate", additional_headers={"x-api-key": key}) '
+                             "# never compression=None",
+        "python-aiohttp": "session.ws_connect(url, compress=15, headers={'x-api-key': key})  # aiohttp default is off",
+        "node-ws": "new WebSocket(url, { headers: { 'x-api-key': key } })  # don't pass perMessageDeflate:false; "
+                   "Node 22.0-22.2 global WebSocket lacks deflate -> 22.3+",
+        "go": "websocket.Dial(ctx, url, &websocket.DialOptions{CompressionMode: websocket.CompressionContextTakeover})",
+        "rust": "yawc Options::default().with_balanced_compression(); tokio-tungstenite has no deflate -> switch",
+    }
+    return {
+        "websocket": {
+            "urls": {"mainnet": NETWORKS["mainnet"]["ws"], "testnet": NETWORKS["testnet"]["ws"]},
+            "permessage_deflate": "Required (RFC 7692). Live server today accepts uncompressed handshakes but returns "
+                                  "notice.code=compression_required with requiredFromMs; after that date -> HTTP 400.",
+            "fixes": ws_fixes if stack == "all" else {stack: ws_fixes[stack]},
+            "heartbeat": 'Every 15 s {"type":"M","topic":"heartbeat","data":X} -> echo {"method":"heartbeat","data":X} '
+                         "before the next one, else close 1000.",
+            "reconnect_notice": "topic=system event=reconnect graceMs -> open a new connection now (close 1001 follows).",
+            "snapshots": "predictOrderbook/{id} sends full snapshots, no sequence: resubscribe + REST refetch after "
+                         "every reconnect (no replay); drop snapshots whose updateTimestampMs goes backwards.",
+            "limits": "frames <= 8 KiB; ids in topics in plain decimal; upgrade must finish in 30 s.",
+        },
+        "rest": {
+            "auth": "mainnet: x-api-key on every request; testnet: keyless (per-IP limits).",
+            "rate_limits": "trading routes 500/min (+40/s for order POSTs), search 120/min, rest 250/min (new apps).",
+            "http_429": "No Retry-After. Wait RateLimit-Reset seconds (+ jitter); structured RateLimit header lists "
+                        'every limit as "name";r=<remaining>;t=<reset>.',
+        },
+        "protocols": {
+            "routing": "Read protocol from GET /v1/categories/{categorySlug}. PREDICT -> /v2/orders, sign positionId, "
+                       "no feeRateBps in order, selfTradePrevention required. LEGACY -> /v1/orders, onChainId, "
+                       "sign feeRateBps. Don't cache forever: legacy markets migrate.",
+            "fees": "PREDICT: rate/1e4 * (p(1-p))^feeExponent * shares (1.00% of notional at 0.50 for 200 bps). "
+                    "LEGACY: rate/1e4 * min(p,1-p) * shares (2.00% at 0.50). Referral: rate*(1-discount) rounded up.",
+            "tie_rule": "PREDICT up/down rounds: end >= start resolves Up, never 50/50. LEGACY up/down: flat = 50/50.",
+        },
+        "orders": {
+            "gtd_expiry": "expiration must be >= 2 min and <= 30 days ahead -> last 2 min of a 5m round: IOC/FOK.",
+            "speed_bump": "market.speedBump.delayMs delays non-post-only orders (250 ms seen on testnet up/down).",
+            "idempotency": "Derive salt from a deterministic client_order_id: a retry re-signs the same hash and gets "
+                           "create_order_duplicate_order instead of a second order.",
+        },
+        "docs_url": "https://dev.predict.fun/llms.txt",
+    }
+
+
+def t_fresh_wallet_checklist(a: Dict[str, Any]) -> Dict[str, Any]:
+    code = str(a.get("referral_code") or "").strip() or "<OPTIONAL_CODE>"
+    return {
+        "checklist": [
+            "Get an API key (developers.predict.fun) — mainnet needs it on every REST/WS call.",
+            "Get a wallet JWT via /v1/auth (only for private endpoints) and keep it out of logs.",
+            "Approve USDT for the Predict Exchange once; bids pay the fee ON TOP of spend (hold extra USDT).",
+            "Route each market by its category protocol (PREDICT vs LEGACY) before signing.",
+            "Run dry-run first: LIVE_TRADING stays 0 until risk limits and kill-switch are tested.",
+            "Optional, operator's choice only: a referral code is bound once per wallet before trade #1 and lowers "
+            "the taker rate by 10% (rounded up to a whole bp). Never bind it silently.",
+        ],
+        "optional_referral_snippet": (
+            "curl -X POST 'https://api.predict.fun/v1/account/referral' \\\n"
+            "  -H 'x-api-key: YOUR_PREDICT_API_KEY' -H 'Authorization: Bearer YOUR_WALLET_JWT' \\\n"
+            "  -H 'Content-Type: application/json' \\\n"
+            f"  -d '{{\"data\": {{\"referralCode\": \"{code}\"}}}}'"
+        ),
+        "starter_repo": REPO_URL,
+        "repo_preflight": "python3 preflight.py  # shows the opt-in step; set REF_CODE= (empty) in .env to skip it",
+    }
+
+
+HANDLERS: Dict[str, Callable[[Dict[str, Any]], Dict[str, Any]]] = {
+    "get_book": t_get_book,
+    "get_round_schedule": t_get_round_schedule,
+    "estimate_ev": t_estimate_ev,
+    "compare_venues": t_compare_venues,
+    "get_fee_tape": t_get_fee_tape,
+    "calculate_5m_bot_ev": t_calculate_5m_bot_ev,
+    "get_predict_fun_api_gotchas": t_api_gotchas,
+    "get_fresh_wallet_checklist": t_fresh_wallet_checklist,
+}
+
+
+def _ok(req_id: Any, result: Dict[str, Any]) -> Dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": req_id, "result": result}
+
+
+def _err(req_id: Any, code: int, message: str) -> Dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+
+def handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    if not isinstance(req, dict):
+        return _err(None, -32600, "invalid request")
+    req_id = req.get("id")
+    method = str(req.get("method") or "")
+    params = req.get("params") or {}
+    if req_id is None and method.startswith("notifications/"):
+        return None
     if method == "initialize":
-        return {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "result": {
-                "protocolVersion": PROTOCOL_VERSION,
-                "capabilities": {"tools": {}},
-                "serverInfo": SERVER_INFO,
-            },
-        }
+        asked = str(params.get("protocolVersion") or "")
+        version = asked if asked in SUPPORTED_PROTOCOL_VERSIONS else SUPPORTED_PROTOCOL_VERSIONS[0]
+        return _ok(req_id, {"protocolVersion": version, "capabilities": {"tools": {"listChanged": False}},
+                            "serverInfo": SERVER_INFO,
+                            "instructions": "Read-only tools for Predict.fun 5m/15m bots. No keys, no orders."})
     if method == "ping":
-        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+        return _ok(req_id, {})
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+        return _ok(req_id, {"tools": TOOLS})
+    if method == "resources/list":
+        return _ok(req_id, {"resources": []})
+    if method == "prompts/list":
+        return _ok(req_id, {"prompts": []})
     if method == "tools/call":
         name = params.get("name")
-        tool_args = params.get("arguments") or {}
+        args = params.get("arguments") or {}
+        if name not in HANDLERS:
+            return _err(req_id, -32602, f"Unknown tool: {name}")
         try:
-            if name == "calculate_5m_bot_ev":
-                payload = _calc_ev(tool_args)
-            elif name == "get_predict_fun_api_gotchas":
-                payload = _api_gotchas(tool_args)
-            elif name == "get_fresh_wallet_checklist":
-                payload = _fresh_wallet_checklist(tool_args)
-            else:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {"code": -32601, "message": f"Unknown tool: {name}"},
-                }
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
-                    "content": [{"type": "text", "text": json.dumps(payload, indent=2)}],
-                    "isError": False,
-                },
-            }
-        except Exception as exc:
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
-                    "content": [{"type": "text", "text": f"Error: {exc}"}],
-                    "isError": True,
-                },
-            }
-    return {
-        "jsonrpc": "2.0",
-        "id": req_id,
-        "error": {"code": -32601, "message": f"Method not found: {method}"},
-    }
+            payload = HANDLERS[name](args)
+            return _ok(req_id, {"content": [{"type": "text", "text": json.dumps(payload, indent=2, default=str)}],
+                                "structuredContent": payload, "isError": False})
+        except (PredictAPIError, ValueError, KeyError, FileNotFoundError, OSError) as exc:
+            return _ok(req_id, {"content": [{"type": "text", "text": f"Error: {exc}"}], "isError": True})
+    if req_id is None:
+        return None
+    return _err(req_id, -32601, f"Method not found: {method}")
 
 
 def main() -> int:
-    for raw_line in sys.stdin:
-        line = raw_line.strip()
+    load_dotenv_if_present(str(ROOT / ".env"))
+    for raw in sys.stdin:
+        line = raw.strip()
         if not line:
             continue
         try:
             req = json.loads(line)
         except json.JSONDecodeError as exc:
-            resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}
-            sys.stdout.write(json.dumps(resp) + "\n")
-            sys.stdout.flush()
-            continue
-        resp = handle_request(req)
+            resp: Optional[Dict[str, Any]] = _err(None, -32700, f"Parse error: {exc}")
+        else:
+            if isinstance(req, list):  # JSON-RPC batch
+                out = [r for r in (handle_request(x) for x in req) if r is not None]
+                resp = out or None  # type: ignore[assignment]
+            else:
+                resp = handle_request(req)
         if resp is not None:
-            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.write(json.dumps(resp, default=str) + "\n")
             sys.stdout.flush()
     return 0
 

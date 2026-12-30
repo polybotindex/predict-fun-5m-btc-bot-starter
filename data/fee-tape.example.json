@@ -1,0 +1,60 @@
+{
+  "schema": "polybotindex.fee-tape/v1",
+  "description": "Measured fees from real fills (one row per fill), used by the MCP tool get_fee_tape to compare measured vs model fees. Replace this file with data/fee-tape.json (or point FEE_TAPE_PATH / FEE_TAPE_URL at your own tape). Rows with verified=false are NOT receipts.",
+  "fields": {
+    "venue": "predict | polymarket | limitless | opinion",
+    "protocol": "PREDICT | LEGACY (Predict.fun only)",
+    "market_id": "venue market id",
+    "side": "BUY | SELL",
+    "role": "taker | maker",
+    "price": "fill price 0..1",
+    "shares": "filled shares",
+    "fee_usdt": "fee actually charged (USDT/USDC value)",
+    "fee_rate_bps": "market feeRateBps at fill time (Predict) — optional",
+    "fee_exponent": "market feeExponent at fill time (Predict PREDICT protocol) — optional",
+    "referral": "true if the wallet had a referral discount",
+    "tx_hash": "on-chain settlement tx (required for verified=true)",
+    "chain": "bsc | polygon | base | ...",
+    "ts": "ISO-8601 UTC",
+    "verified": "true only after the tx receipt was checked on-chain"
+  },
+  "generated_at": null,
+  "entries": [
+    {
+      "venue": "predict",
+      "protocol": "PREDICT",
+      "market_id": null,
+      "side": "BUY",
+      "role": "taker",
+      "price": 0.5,
+      "shares": 100,
+      "fee_usdt": 0.5,
+      "fee_rate_bps": 200,
+      "fee_exponent": 1,
+      "referral": false,
+      "tx_hash": null,
+      "chain": "bsc",
+      "ts": null,
+      "verified": false,
+      "note": "SCHEMA EXAMPLE reproducing the dev.predict.fun/predict/trading/fees worked example. Not a real trade."
+    },
+    {
+      "venue": "predict",
+      "protocol": "LEGACY",
+      "market_id": null,
+      "side": "BUY",
+      "role": "taker",
+      "price": 0.5,
+      "shares": 100,
+      "fee_usdt": 1.0,
+      "fee_rate_bps": 200,
+      "fee_exponent": 1,
+      "referral": false,
+      "tx_hash": null,
+      "chain": "bsc",
+      "ts": null,
+      "verified": false,
+      "note": "SCHEMA EXAMPLE reproducing the dev.predict.fun/legacy/trading/fees worked example. Not a real trade."
+    }
+  ]
+}

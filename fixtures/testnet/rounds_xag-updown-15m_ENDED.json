@@ -1,0 +1,252 @@
+{
+ "cursor": "ZToxNzk3ODczMzAwMDAwMDAwOjE2NzE5MzA=",
+ "data": [
+  {
+   "createdAt": "2026-12-21T16:45:18.880Z",
+   "description": "This market will resolve to \"Up\" if the XAG/USDT price at the end of the time range specified in the title is greater than or equal to the price at the beginning of that range.\r\n\r\nIt will resolve to \"Down\" if the XAG/USDT price at the end of the time range is lower than the price at the beginning of…",
+   "endsAt": "2026-12-21T17:45:00.000Z",
+   "id": 1671961,
+   "imageUrl": "https://static.predict.fun/automarket-xag-usdt-15-minutes",
+   "isNegRisk": false,
+   "isVisible": true,
+   "isYieldBearing": false,
+   "marketVariant": "UP_DOWN",
+   "markets": [
+    {
+     "boostEndsAt": null,
+     "boostStartsAt": null,
+     "categorySlug": "xag-updown-15m-1797874200",
+     "conditionId": "0x000201dbc61c6e2fbb8a8afde724a1e9d11bd2d8acef65000000000000000000",
+     "createdAt": "2026-12-21T16:45:18.880Z",
+     "decimalPrecision": 2,
+     "description": "This market will resolve to \"Up\" if the XAG/USDT price at the end of the time range specified in the title is greater than or equal to the price at the beginning of that range.\r\n\r\nIt will resolve to \"Down\" if the XAG/USDT price at the end of the time range is lower than the price at the beginning of…",
+     "feeExponent": 1,
+     "feeRateBps": 200,
+     "id": 5466394,
+     "imageUrl": "https://static.predict.fun/automarket-xag-usdt-15-minutes",
+     "isBoosted": false,
+     "isNegRisk": false,
+     "isVisible": true,
+     "isYieldBearing": false,
+     "kalshiMarketTicker": null,
+     "makerFeeBps": 0,
+     "marketType": null,
+     "marketVariant": "UP_DOWN",
+     "oracleQuestionId": "0x00000201dbc61c6e2fbb8a8afde724a1e9d11bd2d8acef650000000000000000",
+     "outcomes": [
+      {
+       "bestAsk": null,
+       "bestBid": null,
+       "indexSet": 1,
+       "name": "Up",
+       "onChainId": "907909367744770635721461181663073052317114503516295945121927634368872841216",
+       "positionId": "907909367744770635721461181663073052317114503516295945121927634368872841216",
+       "status": null,
+       "team": null,
+       "variantData": null
+      },
+      {
+       "bestAsk": null,
+       "bestBid": null,
+       "indexSet": 2,
+       "name": "Down",
+       "onChainId": "907909367744770635721461181663073052317114503516295945121927634368872841217",
+       "positionId": "907909367744770635721461181663073052317114503516295945121927634368872841217",
+       "status": null,
+       "team": null,
+       "variantData": null
+      }
+     ],
+     "polymarketConditionIds": [],
+     "question": "Silver Up or Down - December 21, 12:30PM-12:45PM ET",
+     "questionIndex": null,
+     "resolution": null,
+     "resolvedAt": null,
+     "resolverAddress": "0x888888faAA5B34Bba605d37123b491bb45B41bb9",
+     "rewards": {
+      "current": null,
+      "schedule": []
+     },
+     "seriesSlug": "xag-updown-15m",
+     "shareThreshold": 100,
+     "speedBump": {
+      "delayMs": 250,
+      "isRemovalLocked": false,
+      "liveDelayMs": null,
+      "liveFrom": null
+     },
+     "spreadThreshold": 0.06,
+     "status": "REGISTERED",
+     "team": null,
+     "title": "Silver Up or Down - December 21, 12:30PM-12:45PM ET",
+     "tradingStatus": "MATCHING_NOT_ENABLED",
+     "variantData": null
+    }
+   ],
+   "negRiskOnChainId": null,
+   "parentSlug": null,
+   "protocol": "PREDICT",
+   "publishedAt": "2026-12-21T16:49:30.005Z",
+   "resolutionProvider": "CHAINLINK",
+   "seriesSlug": "xag-updown-15m",
+   "shortTitle": "XAG Up or Down 15m",
+   "slug": "xag-updown-15m-1797874200",
+   "startsAt": "2026-12-21T17:30:00.000Z",
+   "stats": null,
+   "status": "OPEN",
+   "tags": [
+    {
+     "id": "67",
+     "level": 1,
+     "makerRebateBps": 0,
+     "name": "Commodities",
+     "parentId": null
+    },
+    {
+     "id": "2617",
+     "level": 2,
+     "makerRebateBps": null,
+     "name": "Commodity_15min",
+     "parentId": "67"
+    }
+   ],
+   "teams": null,
+   "title": "Silver Up or Down - December 21, 12:30PM-12:45PM ET",
+   "tradingSession": null,
+   "variantData": null,
+   "variantDetails": {
+    "upDown": {
+     "endPrice": 42.16558723,
+     "priceFeedId": "0x0003b9894baa4e8ecb269765eae32868ec5fb5e5fda1493e9e0518675b1d62bb",
+     "priceFeedProvider": "CHAINLINK",
+     "priceFeedSymbol": "XAGUSDT",
+     "startPrice": 42.07712345
+    }
+   }
+  },
+  {
+   "createdAt": "2026-12-21T16:30:16.221Z",
+   "description": "This market will resolve to \"Up\" if the XAG/USDT price at the end of the time range specified in the title is greater than or equal to the price at the beginning of that range.\r\n\r\nIt will resolve to \"Down\" if the XAG/USDT price at the end of the time range is lower than the price at the beginning of…",
+   "endsAt": "2026-12-21T17:30:00.000Z",
+   "id": 1671930,
+   "imageUrl": "https://static.predict.fun/automarket-xag-usdt-15-minutes",
+   "isNegRisk": false,
+   "isVisible": true,
+   "isYieldBearing": false,
+   "marketVariant": "UP_DOWN",
+   "markets": [
+    {
+     "boostEndsAt": null,
+     "boostStartsAt": null,
+     "categorySlug": "xag-updown-15m-1797873300",
+     "conditionId": "0x0002011746311614c3d8d7cd8639270d3dff3e5a2137cf000000000000000000",
+     "createdAt": "2026-12-21T16:30:16.221Z",
+     "decimalPrecision": 2,
+     "description": "This market will resolve to \"Up\" if the XAG/USDT price at the end of the time range specified in the title is greater than or equal to the price at the beginning of that range.\r\n\r\nIt will resolve to \"Down\" if the XAG/USDT price at the end of the time range is lower than the price at the beginning of…",
+     "feeExponent": 1,
+     "feeRateBps": 200,
+     "id": 5466150,
+     "imageUrl": "https://static.predict.fun/automarket-xag-usdt-15-minutes",
+     "isBoosted": false,
+     "isNegRisk": false,
+     "isVisible": true,
+     "isYieldBearing": false,
+     "kalshiMarketTicker": null,
+     "makerFeeBps": 0,
+     "marketType": null,
+     "marketVariant": "UP_DOWN",
+     "oracleQuestionId": "0x000002011746311614c3d8d7cd8639270d3dff3e5a2137cf0000000000000000",
+     "outcomes": [
+      {
+       "bestAsk": null,
+       "bestBid": null,
+       "indexSet": 1,
+       "name": "Up",
+       "onChainId": "906553176762939979525394999431428296506449643659827774043338211540718321664",
+       "positionId": "906553176762939979525394999431428296506449643659827774043338211540718321664",
+       "status": null,
+       "team": null,
+       "variantData": null
+      },
+      {
+       "bestAsk": null,
+       "bestBid": null,
+       "indexSet": 2,
+       "name": "Down",
+       "onChainId": "906553176762939979525394999431428296506449643659827774043338211540718321665",
+       "positionId": "906553176762939979525394999431428296506449643659827774043338211540718321665",
+       "status": null,
+       "team": null,
+       "variantData": null
+      }
+     ],
+     "polymarketConditionIds": [],
+     "question": "Silver Up or Down - December 21, 12:15PM-12:30PM ET",
+     "questionIndex": null,
+     "resolution": null,
+     "resolvedAt": null,
+     "resolverAddress": "0x888888faAA5B34Bba605d37123b491bb45B41bb9",
+     "rewards": {
+      "current": null,
+      "schedule": []
+     },
+     "seriesSlug": "xag-updown-15m",
+     "shareThreshold": 100,
+     "speedBump": {
+      "delayMs": 250,
+      "isRemovalLocked": false,
+      "liveDelayMs": null,
+      "liveFrom": null
+     },
+     "spreadThreshold": 0.06,
+     "status": "REGISTERED",
+     "team": null,
+     "title": "Silver Up or Down - December 21, 12:15PM-12:30PM ET",
+     "tradingStatus": "MATCHING_NOT_ENABLED",
+     "variantData": null
+    }
+   ],
+   "negRiskOnChainId": null,
+   "parentSlug": null,
+   "protocol": "PREDICT",
+   "publishedAt": "2026-12-21T16:34:30.002Z",
+   "resolutionProvider": "CHAINLINK",
+   "seriesSlug": "xag-updown-15m",
+   "shortTitle": "XAG Up or Down 15m",
+   "slug": "xag-updown-15m-1797873300",
+   "startsAt": "2026-12-21T17:15:00.000Z",
+   "stats": null,
+   "status": "OPEN",
+   "tags": [
+    {
+     "id": "67",
+     "level": 1,
+     "makerRebateBps": 0,
+     "name": "Commodities",
+     "parentId": null
+    },
+    {
+     "id": "2617",
+     "level": 2,
+     "makerRebateBps": null,
+     "name": "Commodity_15min",
+     "parentId": "67"
+    }
+   ],
+   "teams": null,
+   "title": "Silver Up or Down - December 21, 12:15PM-12:30PM ET",
+   "tradingSession": null,
+   "variantData": null,
+   "variantDetails": {
+    "upDown": {
+     "endPrice": 42.07712345,
+     "priceFeedId": "0x0003b9894baa4e8ecb269765eae32868ec5fb5e5fda1493e9e0518675b1d62bb",
+     "priceFeedProvider": "CHAINLINK",
+     "priceFeedSymbol": "XAGUSDT",
+     "startPrice": 42.09754084
+    }
+   }
+  }
+ ],
+ "success": true
+}

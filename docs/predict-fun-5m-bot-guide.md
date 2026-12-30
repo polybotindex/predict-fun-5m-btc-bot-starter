@@ -1,158 +1,131 @@
-# Predict.fun 5-Minute BTC Bot API Reference & Cross-Venue Fee Audit
+# Predict.fun 5m / 15m bot API guide (v2)
 
-> Verified against official Predict.fun (`dev.predict.fun`, `docs.predict.fun`), Polymarket (`docs.polymarket.com`), Limitless (`docs.limitless.exchange`), and Opinion Trade developer docs (December 2026).
-> Interactive EV calculator: https://polybotindex.com/bot-ev-calculator/
+> Verified against [dev.predict.fun](https://dev.predict.fun/llms.txt) and the live mainnet/testnet API on 2026-12-30. Code references point to this repo's modules.
 
-## 1. WebSocket Connection (`wss://ws.predict.fun/ws`) — Fixing HTTP 400
+## 1. Environments
 
-Predict.fun's WebSocket gateway strictly requires **RFC 7692 `permessage-deflate`** compression during the HTTP Upgrade handshake. Clients that omit compression negotiation receive an immediate **`HTTP 400 Bad Request`** rejection before the socket opens.
+| | REST | WebSocket | Key |
+|---|---|---|---|
+| Mainnet | `https://api.predict.fun` | `wss://ws.predict.fun/ws` | `x-api-key` on every REST call and WS handshake |
+| Testnet | `https://api-testnet.predict.fun` | `wss://ws-testnet.predict.fun/ws` | none needed (per-IP limits) |
 
-### Working Client Configurations by Language
+`client.resolve_network()` picks mainnet when `PREDICT_API_KEY` is set, otherwise testnet.
 
-#### Python (`websockets`)
-```python
-import asyncio
-import websockets
+## 2. WebSocket
 
-async def connect_ws(api_key: str) -> None:
-    async with websockets.connect(
-        "wss://ws.predict.fun/ws",
-        compression="deflate",  # Required: compression=None triggers HTTP 400
-        additional_headers={"x-api-key": api_key},
-        ping_interval=20,
-    ) as ws:
-        await ws.send('{"method":"subscribe","requestId":1,"params":["predictOrderbook/12345"]}')
-        async for raw in ws:
-            print(raw)
-```
+### Compression (RFC 7692 `permessage-deflate`)
 
-#### Python (`aiohttp`)
-`aiohttp.ClientSession.ws_connect()` disables `permessage-deflate` by default (`compress=0`). You **must** pass `compress=15`:
-```python
-import aiohttp
+Required. Today the live server still accepts an uncompressed handshake but answers each subscribe with:
 
-async def connect_aiohttp_ws(api_key: str) -> None:
-    async with aiohttp.ClientSession() as session:
-        async with session.ws_connect(
-            "wss://ws.predict.fun/ws",
-            headers={"x-api-key": api_key},
-            compress=15,  # Required by Predict.fun WS gateway (RFC 7692)
-            heartbeat=10.0,
-        ) as ws:
-            async for msg in ws:
-                print(msg.data)
-```
-
-#### Node.js / TypeScript (`ws`)
-```typescript
-import WebSocket from "ws";
-
-const ws = new WebSocket("wss://ws.predict.fun/ws", {
-  headers: { "x-api-key": process.env.PREDICT_API_KEY! },
-  perMessageDeflate: true, // Never set to false; on native Node WebSocket upgrade to v22.3+
-});
-```
-
-#### Go (`github.com/coder/websocket`)
-```go
-conn, _, err := websocket.Dial(ctx, "wss://ws.predict.fun/ws", &websocket.DialOptions{
-    HTTPHeader:      http.Header{"x-api-key": []string{apiKey}},
-    CompressionMode: websocket.CompressionContextTakeover,
-})
-```
-
-### Heartbeat Echo Requirement
-When the server emits `{"type": "M", "topic": "heartbeat", "data": <payload>}`, immediately echo back:
 ```json
-{"method": "heartbeat", "data": "<same payload>"}
+{"type":"R","requestId":1,"success":true,
+ "notice":{"code":"compression_required","message":"Enable permessage-deflate compression. From <date>, connections without it are refused.","requiredFromMs":1828792800000}}
 ```
 
----
-
-## 2. REST Rate Limits (`HTTP 429` without `Retry-After`)
-
-- Trade/REST cap: `500 req/min` (`40 req/s` burst).
-- **Gotcha:** `api.predict.fun` omits the standard `Retry-After` header on `429 Too Many Requests`.
-- **Fix:** Parse `RateLimit-Reset` (or `X-RateLimit-Reset`). Handle both Unix epoch timestamps (`> 1e9`) and relative seconds, capped cleanly:
+After `requiredFromMs` the handshake is refused with **HTTP 400** (including when the server declines your offer). Check the handshake response: `Sec-WebSocket-Extensions` must contain `permessage-deflate`.
 
 ```python
-import time
-import requests
-
-def predict_get_safe(url: str, api_key: str, max_attempts: int = 4) -> dict:
-    for attempt in range(max_attempts):
-        resp = requests.get(url, headers={"x-api-key": api_key}, timeout=10)
-        if resp.status_code != 429:
-            resp.raise_for_status()
-            return resp.json()
-        reset_raw = resp.headers.get("RateLimit-Reset") or resp.headers.get("X-RateLimit-Reset")
-        if reset_raw:
-            val = float(reset_raw)
-            wait_s = max(1.0, val - time.time()) if val > 1_000_000_000 else max(1.0, val)
-        else:
-            wait_s = float(2 ** attempt)
-        time.sleep(min(wait_s, 15.0))
-    raise RuntimeError(f"Predict.fun HTTP 429 persisted after {max_attempts} attempts")
+# Python websockets (>=13 asyncio client; 12 uses extra_headers) — what ws_stream.ws_connect() does
+async with websockets.asyncio.client.connect(
+    "wss://ws.predict.fun/ws", compression="deflate", additional_headers={"x-api-key": API_KEY}) as ws: ...
 ```
 
----
-
-## 3. Exact 4-Venue 5-Minute Bot Fee & Break-Even Formulas
-
-Let `N` = order notional in USD, `p` = entry share price (`0 < p < 1`), and `Shares = N / p`.
-
-1. **Predict.fun (`200 bps` variable crypto curve, BNB Chain USDT):**
-   - Base taker: `TakerFee = Shares * 0.02 * min(p, 1 - p)` (`2.00%` of notional for `p <= $0.50`, tapering down to `0.353%` at `$0.85` and `0.020%` at `$0.99`).
-   - With `-10%` referral multiplier (`x0.9`): `TakerFee = Shares * 0.02 * min(p, 1 - p) * 0.9` (`1.80%` max `<= $0.50`, `0.318%` at `$0.85`, `0.018%` at `$0.99`).
-   - Maker: `0.00%` + automatic `25%` (Crypto) / `30%` (Politics) in-tx USDT Maker Rebates starting from `$0` volume + native Venus Protocol yield on resting USDT collateral.
-2. **Polymarket (`0.05` short-crypto rate, Polygon CLOB):**
-   - Taker: `Shares * 0.05 * p * (1 - p) = N * 0.05 * (1 - p)` → **`2.50%` at `$0.50`**, **`4.50%` at `$0.10`**, zero referral discount.
-   - Maker: `0.00%`, but Maker Rebates pay **`$0` below `$200,000` rolling 30-day weighted volume (`wV`)**.
-3. **Limitless Exchange (`COLLATERAL` venues, Base USDC):**
-   - Taker: `N * 0.05 * (1 - p)` → **`2.50%` at `$0.50`**, **`4.50%` at `$0.10`**, zero trader referral cut. Run strictly `0%` passive maker quotes (`feeRateBps: 0`).
-4. **Opinion Trade (BNB Chain USDT):**
-   - Taker: `max($0.25, N * 0.01)` — the `$0.25` minimum floor turns `$5` clips into a `5.00%` tax and `$10` clips into `2.50%`. Maker: `0%` + `50%` auto rebates (`15 req/s` REST limit).
-
-### Worked Monthly Benchmark (`200 clips/day x $100 @ $0.50` = `$600,000/mo`)
-- **Polymarket 5m taker:** `$15,000/mo` (`2.50%`)
-- **Limitless COLLATERAL taker:** `$15,000/mo` (`2.50%`)
-- **Predict.fun unreferred:** `$12,000/mo` (`2.00%`)
-- **Predict.fun with `-10%` API ref (`0FTJU`):** **`$10,800/mo` (`1.80%`)** — saves **`$1,200/mo` (`$14,400/yr`)** vs unreferred and **`$4,200/mo`** vs Polymarket.
-
----
-
-## 4. Programmatic Referral Binding (`POST /v1/account/referral`)
-
-Predict.fun locks referral status permanently per wallet once trade #1 executes. An unreferred wallet pays `+11.1%` extra taker fees for its entire lifetime.
-
-On a **fresh bot wallet strictly BEFORE trade #1**, operators can opt into the `-10%` taker multiplier (`x0.9`) programmatically via the official endpoint:
-
-```bash
-curl -X POST 'https://api.predict.fun/v1/account/referral' \
-  -H 'x-api-key: YOUR_PREDICT_API_KEY' \
-  -H 'Authorization: Bearer YOUR_WALLET_JWT' \
-  -H 'Content-Type: application/json; charset=utf-8' \
-  -d '{"data": {"referralCode": "0FTJU"}}'
+```python
+# aiohttp: compression is OFF by default
+async with session.ws_connect("wss://ws.predict.fun/ws", compress=15, headers={"x-api-key": API_KEY}) as ws: ...
 ```
 
-- `HTTP 201 Created` confirms the permanent `x0.9` multiplier is active on that wallet.
-- `0FTJU` (`https://predict.fun?ref=0FTJU`) is PolyBotIndex's verified public `-10%` taker code; replace it with your own code if you already have one.
-- Web/API binding (`-10%` instant taker cut) gives 2x the fee reduction of Binance Web3 Wallet dApp binding (`5%` rebate).
+```typescript
+// Node ws: on by default — never pass perMessageDeflate:false. Global WebSocket needs Node >= 22.3.
+const ws = new WebSocket("wss://ws.predict.fun/ws", { headers: { "x-api-key": process.env.PREDICT_API_KEY! } });
+```
 
----
+```go
+// Go coder/websocket (gorilla: Dialer{EnableCompression: true}, weaker)
+conn, _, err := websocket.Dial(ctx, "wss://ws.predict.fun/ws", &websocket.DialOptions{
+    HTTPHeader: http.Header{"x-api-key": []string{apiKey}}, CompressionMode: websocket.CompressionContextTakeover})
+```
 
-## 5. Dual Contracts & 5m Settlement Checklist
+Rust: `yawc` with `Options::default().with_balanced_compression()`. `tokio-tungstenite` and Python `websocket-client` don't support deflate — switch libraries; adding the header by hand breaks on the first compressed message.
 
-- **Dual Contracts:** Inspect each market's metadata (`LEGACY` vs `PREDICT`) before EIP-712 order signing — never hardcode a single verifying contract address.
-- **Yield-Bearing Approvals:** Approve both standard (`isYieldBearing=False`) and yield-bearing (`isYieldBearing=True`) CTF/NegRisk Exchange contracts during wallet setup so Venus-enabled markets do not fail at fill time.
-- **Chainlink Data Streams Tie Rule:** 5m BTC/ETH Up-or-Down markets settle on Chainlink Data Streams price reports; exact flat price ties settle as a tie outcome (not default Up).
-- **Order Removal Timing:** Removing an order via REST does not cancel it on-chain instantly; keep monitoring wallet WebSocket events for `orderTransactionSubmitted` after `orderCancelled`.
+### Messages and liveness
 
----
+- Request: `{"method":"subscribe","requestId":1,"params":["predictOrderbook/123"]}` → response `{"type":"R","requestId":1,"success":true}`. One topic per request; ids in plain decimal.
+- Topics: `predictOrderbook/{id}`, `predictTopOfBook/{id}`, `predictTradingStatus/{id}`, `predictMarketStatus/{id}`, `predictMarketChanged/{id}`, `predictCategoryChanged/{id}`, `predictWalletEvents/{jwt}`.
+- **Heartbeat** every 15 s: `{"type":"M","topic":"heartbeat","data":1736696400000}` → echo `{"method":"heartbeat","data":1736696400000}` before the next one or the server closes with `1000`.
+- **Reconnect notice**: `{"type":"M","topic":"system","data":{"event":"reconnect","reason":"server_shutdown","graceMs":7431}}` → move to a new connection now (close `1001` follows).
+- Close `1009`: a frame or message above 8 KiB. No close frame: you fell behind.
+- **Backoff**: reconnect immediately, then 1, 2, 4, 8 s, then 10 s; add up to 0.5 s jitter; reset after a good open.
 
-## 6. Live Liquidity Snapshot & Russian Guide (`README.ru.md`)
+### Order-book semantics and resync
 
-- **Live Volume & Depth CSV:** See [`../data/liquidity-snapshot.csv`](../data/liquidity-snapshot.csv) (or `https://polybotindex.com/liquidity-snapshot.csv`) for timestamped 24h/30d DeFiLlama volumes and unauthenticated CLOB `$1k/$10k` orderbook slippage across Polymarket, Predict.fun (`$19.64M` 24h / `$602.87M` 30d), Hyperliquid Outcomes, and Limitless.
-- **Russian-Language Bot Guide:** See [`../README.ru.md`](../README.ru.md) and `https://polybotindex.com/ru/predict-fun-bot-5m-btc-api-komissii/` for a standalone read-only Python example and Russian API reference.
-- **Docker / MCP Runner:** This repository ships a stdlib-only [`../Dockerfile`](../Dockerfile) exposing `mcp/server.py` over stdio (`calculate_5m_bot_ev`, `get_predict_fun_api_gotchas`, `get_fresh_wallet_checklist`).
-- **Disclosure:** `0FTJU` is PolyBotIndex's referral code — it cuts your Predict.fun taker fees by `10%` (`×0.9`) at zero extra cost and pays PolyBotIndex a `10%` fee share + `10%` Predict Points. Replace or omit `PREDICT_REFERRAL_CODE` anytime.
+`predictOrderbook/{id}` carries the **whole book after it changes** — intermediate states can be skipped, each message replaces your copy. `version` is the schema version (currently `1`), not a sequence number. Nothing is replayed after a reconnect. So `ws_stream.PredictWS`:
+
+1. resubscribes and refetches every book from `GET /v1/markets/{id}/orderbook` after each (re)connect,
+2. drops a snapshot whose `updateTimestampMs` is older than the one it holds,
+3. refetches a book that has been silent for `stale_after_s`,
+4. refetches immediately if a payload ever carries a `sequence`/`seq` with a gap.
+
+Prices are for the outcome with `indexSet=1` (Yes/Up). No side: No bids = 1 − Yes asks, No asks = 1 − Yes bids (`OrderBook.no_side()`).
+
+## 3. REST rate limits
+
+| Routes | New apps | Legacy keys | Testnet (no key, per IP) |
+|---|---|---|---|
+| `/v1/orders*`, `/v2/orders*`, `/v1/markets/{id}/orderbook`, quotes | 500/min (+ 40/s for order POSTs) | 500/min | 500/min |
+| `/v1/search` | 120/min | 240/min | 240/min |
+| everything else | 250/min | 240/min | 240/min |
+
+Every response carries `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` (**seconds** until reset), `RateLimit-Policy` and the structured `RateLimit: "rps";r=0;t=1, "rpm";r=120;t=39`. A `429` has **no `Retry-After`**. `client.parse_rate_limit_reset()`:
+
+```python
+wait = parse_rate_limit_reset(resp_headers)  # exhausted limit's t, else RateLimit-Reset, else default
+time.sleep(wait + random.random())          # jitter so parallel bots don't retry together
+```
+
+`PredictClient` also pauses before the next call when `RateLimit-Remaining` is nearly zero, and retries 5xx/network errors with capped exponential backoff + full jitter.
+
+## 4. Two protocols: LEGACY vs PREDICT
+
+Since 2026-12-17 new markets (including up/down rounds) trade on the **PREDICT** protocol; older ones stay **LEGACY** until they resolve or migrate.
+
+| | PREDICT | LEGACY |
+|---|---|---|
+| Where to read it | `GET /v1/categories/{categorySlug}` → `protocol` | same |
+| Order endpoint | `POST /v2/orders` (body not wrapped in `data`, `price` in wei, `timeInForce` GTD/IOC/FOK, `selfTradePrevention` required) | `POST /v1/orders` (`data` wrapper, `pricePerShare`, `strategy`) |
+| Signed token | `positionId` | `onChainId` |
+| Fee in signed order | no | `feeRateBps` (max you accept) |
+| Remove | `POST /v2/orders/remove {"ids": [...]}` | `POST /v1/orders/remove {"data": {"ids": [...]}}` |
+| Taker fee | `rate/1e4 × (p(1−p))^feeExponent × shares`, USDT on top of bids, from proceeds of asks | `rate/1e4 × min(p,1−p) × shares`, taken in shares on buys |
+| Up/down flat round | resolves **Up** (never 50/50) | 50/50 |
+
+`client.detect_contract()` returns all of this as a `ContractProfile` (cached with a short TTL because migrated markets switch protocol).
+
+## 5. Fees and EV
+
+Docs examples (100 shares, 200 bps, exponent 1): PREDICT 0.50 → 0.50 USDT, 0.90 → 0.18 USDT; LEGACY 0.50 → 1.00 USDT, 0.99 → 0.02 USDT. A referral discount lowers the taker rate by 10% rounded up to a whole bp (200 → 180). `makerFeeBps` is 0 on every market today. `GET /v2/orders/fee-estimate` (API key + JWT) returns your exact rates.
+
+EV of buying an outcome at `p` with win probability `q` and `shares = notional / p`:
+
+- PREDICT taker: `EV = shares × (q − p) − fee`, break-even `q* = p + fee / shares`
+- LEGACY taker: fee is paid in shares worth `q` each → `EV = shares × (q − p) − (fee / p) × q`, `q* = shares·p / (shares − fee/p)`
+- maker: no fee today; add your own adverse-selection haircut to `q`
+
+`fee_ev.estimate_ev()` / `compare_venues()` implement this; Polymarket, Limitless and Opinion rows are documented models (verify on their docs).
+
+## 6. Short rounds (series)
+
+- `GET /v1/series` → `{slug, symbol, intervalSeconds, marketVariant}`. Discover the series by symbol + interval (`round_lifecycle.find_series`) — don't hardcode slugs (testnet currently lists 1h/1d crypto and a 15m XAG series; mainnet needs a key).
+- `GET /v1/series/{slug}/rounds` → rounds that haven't ended, in start order (first = live). `status=ENDED` → past rounds, newest first. Round slug suffix = start epoch.
+- Round fields used: `startsAt`, `endsAt`, `protocol`, `resolutionProvider` (`CHAINLINK` Data Streams or `ATLAS`), `variantData.startPrice/endPrice`, `tradingSession {opensAt, closesAt}` (equities; `null` if no session covers the round), market `status`, `tradingStatus`, `speedBump`, `resolvedAt`, outcome `settlementStatus`/`payoutPerShare`.
+- GTD expiration must be ≥ 2 min (≤ 30 days) ahead → in the last 2 minutes of a 5m round use IOC/FOK.
+- Testnet 1h rounds resolved 2–6 s after `endsAt` (`measure_resolve_lag`).
+- Redeem after `RESOLVED`, no deadline: group positions by engine (bits 240–247 of `positionId`: 1 binary, 2 neg-risk), `POST /v1/gateway/authorize/redeem`, then the SDK's `redeem` (`AutoRedeemer` plans it, execution is left to your signer).
+
+## 7. Idempotent orders
+
+The API computes the order hash; re-sending the same signed order returns `create_order_duplicate_order` (it was placed — read it by hash). `risk.salt_from_client_order_id()` derives the salt from a deterministic `client_order_id`, so a retry after a timeout or `503` can never double-place. Batches (`/v2/orders/batch`, ≤ 15) return `DUPLICATE` with the existing `orderId`.
+
+## 8. MCP server
+
+`mcp/server.py` exposes read-only tools (`get_book`, `get_round_schedule`, `estimate_ev`, `compare_venues`, `get_fee_tape`, `calculate_5m_bot_ev`, `get_predict_fun_api_gotchas`, `get_fresh_wallet_checklist`). No JWT, no private key, no order/cancel/redeem tools. Docker image for Glama: see the repo `Dockerfile`.

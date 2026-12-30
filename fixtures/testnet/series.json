@@ -1,0 +1,59 @@
+{
+ "data": [
+  {
+   "intervalSeconds": 86400,
+   "marketVariant": "UP_DOWN",
+   "slug": "ant-updown-1d",
+   "symbol": "ANT"
+  },
+  {
+   "intervalSeconds": 3600,
+   "marketVariant": "UP_DOWN",
+   "slug": "ant-updown-1h",
+   "symbol": "ANT"
+  },
+  {
+   "intervalSeconds": 86400,
+   "marketVariant": "CRYPTO_UP_DOWN",
+   "slug": "bnb-updown-1d",
+   "symbol": "BNB"
+  },
+  {
+   "intervalSeconds": 3600,
+   "marketVariant": "CRYPTO_UP_DOWN",
+   "slug": "bnb-updown-1h",
+   "symbol": "BNB"
+  },
+  {
+   "intervalSeconds": 86400,
+   "marketVariant": "CRYPTO_UP_DOWN",
+   "slug": "btc-updown-1d",
+   "symbol": "BTC"
+  },
+  {
+   "intervalSeconds": 3600,
+   "marketVariant": "CRYPTO_UP_DOWN",
+   "slug": "btc-updown-1h",
+   "symbol": "BTC"
+  },
+  {
+   "intervalSeconds": 86400,
+   "marketVariant": "CRYPTO_UP_DOWN",
+   "slug": "eth-updown-1d",
+   "symbol": "ETH"
+  },
+  {
+   "intervalSeconds": 3600,
+   "marketVariant": "CRYPTO_UP_DOWN",
+   "slug": "eth-updown-1h",
+   "symbol": "ETH"
+  },
+  {
+   "intervalSeconds": 900,
+   "marketVariant": "UP_DOWN",
+   "slug": "xag-updown-15m",
+   "symbol": "XAG"
+  }
+ ],
+ "success": true
+}

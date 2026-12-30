@@ -1,145 +1,129 @@
 #!/usr/bin/env python3
-"""Predict.fun 5m Bot Day-1 Preflight & Opt-In Referral Binder.
+"""Predict.fun bot day-1 preflight: REST + rate-limit headers, WS permessage-deflate, protocol routing, risk mode,
+and ONE optional, explicit referral step.
 
-Checks:
-  1. REST connectivity, latency, and `RateLimit-Reset` header handling (Predict.fun omits `Retry-After` on 429).
-  2. WebSocket handshake with RFC 7692 `permessage-deflate` (fixes silent HTTP 400).
-  3. Opt-in `--bind-ref`: binds `PREDICT_REFERRAL_CODE` on a fresh wallet BEFORE trade #1 via POST /v1/account/referral.
+    python3 preflight.py                 # checks only, never binds anything
+    python3 preflight.py --bind-ref      # opt-in: asks for confirmation, then binds REF_CODE before trade #1
+    python3 preflight.py --bind-ref --yes  # non-interactive opt-in (CI / scripts)
 
-Usage:
-    python3 preflight.py
-    python3 preflight.py --bind-ref
+Referral disclosure: .env.example ships REF_CODE=0FTJU, the maintainers' (PolyBotIndex) Predict.fun code. Binding
+any valid code before a wallet's first trade lowers its taker rate by 10%; the referrer earns a share of fees.
+Set `REF_CODE=` (empty) to remove the step entirely. Nothing is ever sent without --bind-ref + your confirmation,
+and referral codes are never attached to orders.
 """
+
+from __future__ import annotations
 
 import argparse
 import asyncio
 import os
 import sys
 import time
-from typing import Optional
 
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
-
-import requests
+from client import PredictAPIError, PredictClient, load_dotenv_if_present, resolve_network
+from risk import RiskConfig
 
 
-API_BASE = os.getenv("PREDICT_API_BASE", "https://api.predict.fun").rstrip("/")
-WS_URL = os.getenv("PREDICT_WS_URL", "wss://ws.predict.fun/ws")
-API_KEY = os.getenv("PREDICT_API_KEY", "").strip()
-JWT = os.getenv("PREDICT_JWT", "").strip()
-REF_CODE = os.getenv("PREDICT_REFERRAL_CODE", "").strip()
+def ref_code() -> str:
+    return (os.getenv("REF_CODE") if os.getenv("REF_CODE") is not None
+            else os.getenv("PREDICT_REFERRAL_CODE", "")).strip()
 
 
-def build_headers(include_auth: bool = False) -> dict[str, str]:
-    headers = {"Accept": "application/json", "User-Agent": "predict-5m-bot-starter/1.0"}
-    if API_KEY:
-        headers["x-api-key"] = API_KEY
-    if include_auth and JWT:
-        headers["Authorization"] = f"Bearer {JWT}"
-    return headers
-
-
-def parse_rate_limit_wait(resp: requests.Response) -> float:
-    """Predict.fun omits Retry-After on HTTP 429; parse RateLimit-Reset instead."""
-    reset = resp.headers.get("RateLimit-Reset") or resp.headers.get("X-RateLimit-Reset")
-    if reset:
-        try:
-            val = float(reset)
-            return max(1.0, val - time.time()) if val > 1_000_000_000 else max(1.0, val)
-        except ValueError:
-            pass
-    return 5.0
-
-
-def check_rest() -> bool:
-    url = f"{API_BASE}/v1/markets?first=5"
+def check_rest(client: PredictClient) -> bool:
     t0 = time.perf_counter()
     try:
-        resp = requests.get(url, headers=build_headers(), timeout=10)
+        markets = client.get_markets(first=3)
         ms = (time.perf_counter() - t0) * 1000
-        if resp.status_code == 429:
-            wait_s = parse_rate_limit_wait(resp)
-            print(f"[WARN] REST HTTP 429 ({ms:.0f} ms) — RateLimit-Reset backoff: {wait_s:.1f}s")
-            return False
-        if resp.status_code == 401 and not API_KEY:
-            print(f"[INFO] REST returned HTTP 401 ({ms:.0f} ms) — Mainnet requires PREDICT_API_KEY in .env (expected without key)")
-            return True
-        print(f"[OK]   REST GET /v1/markets -> HTTP {resp.status_code} in {ms:.0f} ms")
-        return resp.status_code < 400
-    except Exception as exc:
-        print(f"[ERR]  REST check failed: {exc}")
+        b = client.budget
+        print(f"[OK]   REST {client.base_url}/v1/markets -> {len(markets)} markets in {ms:.0f} ms | "
+              f"RateLimit remaining={b.remaining}/{b.limit} reset={b.reset_s}s policy={b.policy or '-'}")
+        if markets:
+            prof = client.detect_contract(markets[0])
+            print(f"[OK]   protocol routing: market {prof.market_id} -> {prof.protocol} (orders {prof.order_endpoint}, "
+                  f"fee model {prof.fee_model}, {prof.fee_rate_bps} bps)")
+        return True
+    except PredictAPIError as exc:
+        if exc.status == 401:
+            print("[INFO] REST 401: mainnet needs PREDICT_API_KEY in .env (or use PREDICT_NETWORK=testnet)")
+        else:
+            print(f"[ERR]  REST: {exc}")
         return False
 
 
-async def check_ws_deflate() -> bool:
+async def check_ws(url: str, api_key: str) -> bool:
     try:
-        import websockets
+        from ws_stream import negotiated_extensions, ws_connect
     except ImportError:
-        print("[WARN] `websockets` not installed — run `pip install -r requirements.txt` to test WS deflate.")
+        print("[WARN] `websockets` not installed -> pip install -r requirements.txt")
         return False
-
-    ws_target = f"{WS_URL}?apiKey={API_KEY}" if API_KEY else WS_URL
     t0 = time.perf_counter()
     try:
-        async with websockets.connect(ws_target, compression="deflate", open_timeout=10) as ws:
+        async with ws_connect(url, {"x-api-key": api_key} if api_key else {}) as ws:
+            ext = negotiated_extensions(ws)
             ms = (time.perf_counter() - t0) * 1000
-            await ws.close()
-            print(f"[OK]   WS handshake (RFC 7692 permessage-deflate) connected in {ms:.0f} ms")
-            return True
+            if "permessage-deflate" in ext:
+                print(f"[OK]   WS {url} handshake {ms:.0f} ms, negotiated: {ext}")
+                return True
+            print(f"[ERR]  WS connected but permessage-deflate NOT negotiated ({ext!r}) — will be refused with 400")
+            return False
     except Exception as exc:
         msg = str(exc)
         if "401" in msg or "403" in msg:
-            print(f"[INFO] WS deflate upgrade reached auth gate ({msg}) — add PREDICT_API_KEY in .env")
+            print(f"[INFO] WS reached auth gate ({msg}) -> add PREDICT_API_KEY")
             return True
         print(f"[ERR]  WS handshake failed: {exc}")
         return False
 
 
-def bind_referral(code: Optional[str]) -> bool:
-    target_code = (code or REF_CODE).strip()
-    if not target_code:
-        print("[SKIP] No referral code provided (--code or PREDICT_REFERRAL_CODE in .env).")
-        return False
-    if not JWT:
-        print("[ERR]  Cannot bind referral: PREDICT_JWT is missing in .env.")
-        print("       Obtain a JWT via Predict.fun /v1/auth for your fresh EOA wallet first.")
-        return False
-
-    url = f"{API_BASE}/v1/account/referral"
-    payload = {"data": {"referralCode": target_code}}
-    print(f"[INFO] Calling POST /v1/account/referral with code={target_code!r} (fresh wallets before trade #1 only)...")
+def referral_step(client: PredictClient, bind: bool, assume_yes: bool) -> None:
+    code = ref_code()
+    if not code:
+        print("[SKIP] referral step disabled (REF_CODE is empty).")
+        return
+    if not bind:
+        print(f"[INFO] optional: REF_CODE={code} can be bound once on a FRESH wallet before trade #1 "
+              f"(-10% taker rate). Run `python3 preflight.py --bind-ref` to opt in, or set REF_CODE= to hide this.")
+        return
+    if not client.jwt:
+        print("[ERR]  --bind-ref needs PREDICT_JWT (wallet JWT from /v1/auth) in .env")
+        return
+    print(f"About to call POST {client.base_url}/v1/account/referral with code {code!r}.")
+    print("This is permanent for this wallet and only works before its first trade.")
+    if not assume_yes:
+        if not sys.stdin.isatty():
+            print("[SKIP] non-interactive shell: re-run with --yes to confirm")
+            return
+        if input("Type 'bind' to confirm: ").strip().lower() != "bind":
+            print("[SKIP] not confirmed")
+            return
+    client.allow_writes = True
     try:
-        resp = requests.post(url, json=payload, headers=build_headers(include_auth=True), timeout=10)
-        if resp.status_code == 429:
-            wait_s = parse_rate_limit_wait(resp)
-            print(f"[WARN] HTTP 429 — retry after {wait_s:.1f}s (RateLimit-Reset)")
-            return False
-        print(f"[RESP] HTTP {resp.status_code}: {resp.text[:300]}")
-        return 200 <= resp.status_code < 300
-    except Exception as exc:
-        print(f"[ERR]  Referral bind failed: {exc}")
-        return False
+        res = client.request("POST", "/v1/account/referral", body={"data": {"referralCode": code}}, auth=True)
+        print(f"[OK]   referral bound: {res}")
+    except PredictAPIError as exc:
+        print(f"[ERR]  referral bind failed: {exc}")
+    finally:
+        client.allow_writes = False
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Predict.fun 5m Bot Day-1 Preflight")
-    parser.add_argument("--bind-ref", action="store_true", help="Opt-in: bind PREDICT_REFERRAL_CODE via POST /v1/account/referral before trade #1")
-    parser.add_argument("--code", type=str, default=None, help="Override referral code for --bind-ref")
-    args = parser.parse_args()
+    load_dotenv_if_present()
+    ap = argparse.ArgumentParser(description="Predict.fun bot preflight")
+    ap.add_argument("--bind-ref", action="store_true", help="opt-in: bind REF_CODE on a fresh wallet (asks first)")
+    ap.add_argument("--yes", action="store_true", help="skip the confirmation prompt for --bind-ref")
+    ap.add_argument("--skip-ws", action="store_true")
+    a = ap.parse_args()
 
-    print(f"Predict.fun Bot Preflight | REST={API_BASE} | WS={WS_URL}")
-    rest_ok = check_rest()
-    ws_ok = asyncio.run(check_ws_deflate())
-
-    if args.bind_ref:
-        bind_referral(args.code)
-    else:
-        print("[INFO] Dry preflight complete. To bind a -10% taker referral on a fresh wallet, run: python3 preflight.py --bind-ref")
-
+    net = resolve_network()
+    client = PredictClient(logger=lambda m: print("       " + m))
+    print(f"Predict.fun bot preflight | network={net['name']} | REST={client.base_url} | WS={net['ws']} | "
+          f"API key={'set' if client.api_key else 'none'}")
+    rest_ok = check_rest(client)
+    ws_ok = True if a.skip_ws else asyncio.run(check_ws(net["ws"], client.api_key))
+    cfg = RiskConfig.from_env()
+    print(f"[OK]   risk mode: {'DRY-RUN (paper)' if cfg.dry_run else 'LIVE (LIVE_TRADING=1)'} | max order "
+          f"${cfg.max_order_usd:g} | max position ${cfg.max_position_usd:g} | daily loss ${cfg.max_daily_loss_usd:g}")
+    referral_step(client, a.bind_ref, a.yes)
     sys.exit(0 if (rest_ok and ws_ok) else 1)
 
 

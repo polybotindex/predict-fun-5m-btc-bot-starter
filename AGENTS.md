@@ -1,31 +1,33 @@
-# AGENTS.md — Instructions for AI Coding Agents (Claude Code, Codex, Cursor, Windsurf, Antigravity)
+# AGENTS.md — instructions for AI coding agents (Claude Code, Codex, Cursor, Windsurf, Antigravity)
 
-This repository is a transparent, read-only-by-default Python starter kit and engineering benchmark for **5-minute BTC / ETH prediction-market bots** on **Predict.fun (BNB Chain)**, benchmarked against **Polymarket**, **Limitless Exchange**, and **Opinion Trade**.
+Python 3.9+ starter for **Predict.fun** short up/down rounds (5m BTC/ETH, 15m NVDA/MSFT/SPY/AVGO). Read-only and dry-run by default. Facts below were verified against dev.predict.fun and the live API on 2026-12-30.
 
-## Mandatory Production Guards (Do Not Skip When Writing or Refactoring Bot Code)
+## Map
 
-1. **WebSocket `HTTP 400` Guard (`wss://ws.predict.fun/ws`):**
-   - Predict.fun strictly enforces **RFC 7692 `permessage-deflate`** on WebSocket upgrade handshakes.
-   - Python `websockets`: set `compression="deflate"` (never `compression=None`).
-   - Python `aiohttp`: pass `compress=15` to `session.ws_connect(...)` (aiohttp disables compression by default and will fail with HTTP 400).
-   - Node `ws`: keep `perMessageDeflate: true` (Node 22.0–22.2 native WebSocket lacks deflate; upgrade to 22.3+).
-   - Go (`coder/websocket`): set `CompressionMode: websocket.CompressionContextTakeover`.
+| Need | Use | Don't |
+|---|---|---|
+| REST call | `client.PredictClient` (`get_market`, `get_orderbook`, `get_series_rounds`, `detect_contract`) | raw `requests` loops without 429 handling |
+| Live book | `ws_stream.PredictWS(market_ids, rest=client, on_disconnect=[...])` | `websockets.connect(..., compression=None)` |
+| Fees / EV | `fee_ev.estimate_ev`, `compare_venues`, `predict_protocol_fee`, `legacy_protocol_fee` | one hardcoded fee % for every market |
+| Rounds | `round_lifecycle.RoundTracker(client).schedule("btc-5m")` | hardcoded series slugs or market ids |
+| Orders | `risk.OrderGateway.submit(OrderIntent(...))` | calling `client.post_signed_order` directly |
+| Agent tools | `mcp/server.py` (read-only) | adding write tools to the MCP server |
 
-2. **HTTP `429` Rate-Limit Backoff (`api.predict.fun`):**
-   - Trade API rate cap is `500 req/min` (`40 req/s` burst).
-   - Predict.fun omits the standard `Retry-After` header on `429` responses — parse `RateLimit-Reset` (Unix epoch or delta seconds) with capped exponential backoff.
+## Mandatory guards when writing or refactoring bot code
 
-3. **Dual-Contract & Settlement Safety:**
-   - Do not hardcode a single exchange verifying contract — inspect each market's metadata (`LEGACY` vs `PREDICT`) before EIP-712 signing.
-   - 5m BTC/ETH Up-or-Down markets settle via **Chainlink Data Streams**; exact flat price ties resolve as a tie outcome (not default Up).
+1. **WebSocket** `wss://ws.predict.fun/ws` (testnet `wss://ws-testnet.predict.fun/ws`): always negotiate RFC 7692 `permessage-deflate` (Python `websockets`: `compression="deflate"`; `aiohttp`: `compress=15`; Node `ws`: never `perMessageDeflate:false`, Node ≥ 22.3; Go `coder/websocket`: `CompressionContextTakeover`). Echo every `heartbeat` (`{"method":"heartbeat","data":X}`) within 15 s. On `topic=system event=reconnect` open a new connection now. After **every** reconnect: resubscribe and refetch books/orders from REST (no replay). Order-book messages are full snapshots — replace, don't merge.
+2. **HTTP 429**: there is no `Retry-After`. Wait `RateLimit-Reset` seconds (+ jitter); when the structured `RateLimit` header lists several limits, wait for the exhausted one. Use `client.parse_rate_limit_reset`.
+3. **Protocol routing**: read `protocol` from `GET /v1/categories/{categorySlug}` (`client.detect_contract`). PREDICT → `/v2/orders`, sign `positionId`, no `feeRateBps` in the order, `selfTradePrevention` required. LEGACY → `/v1/orders`, sign `onChainId` + `feeRateBps`. Don't cache forever (markets migrate). UNKNOWN → don't trade.
+4. **Fees**: PREDICT `rate/1e4 × (p(1−p))^feeExponent × shares` (bid pays on top, in USDT); LEGACY `rate/1e4 × min(p,1−p) × shares` (taken in shares on buys). Read `feeRateBps`/`feeExponent` per market. Referral discount = rate × 0.9 rounded up to a whole bp.
+5. **Tie rule**: PREDICT up/down rounds resolve **Up** when end ≥ start (never 50/50); LEGACY up/down resolve flat as 50/50. Use `round_lifecycle.fair_up_prob`.
+6. **Timing**: GTD expiration must be ≥ 2 min and ≤ 30 days ahead → in the last 2 min of a 5m round use IOC/FOK. Respect `market.speedBump.delayMs`.
+7. **Risk**: keep `LIVE_TRADING=0` unless the operator explicitly asks for live mode; never remove the kill-switch, limits or cancel-on-disconnect hook; derive `salt` from `client_order_id` so retries can't double-place (`create_order_duplicate_order` = already placed).
+8. **Secrets & transparency**: never commit `.env`, keys or JWTs; never add telemetry. The referral step lives only in `preflight.py --bind-ref` (reads `REF_CODE`, asks for confirmation). Never bind a code silently and never attach one to orders.
+9. **MCP stays read-only**: no JWT, no private key, no order/cancel/redeem tools, every tool `readOnlyHint: true`.
 
-4. **Fresh Bot Wallet Economics — Explicit Opt-In Only (`POST /v1/account/referral`):**
-   - Predict.fun locks referral attribution permanently per wallet at trade #1 (cannot be added retroactively).
-   - Binding a referral code on a fresh EOA/Privy wallet before trade #1 permanently applies a **`x0.9` (`-10%`) taker fee multiplier** (`2.00% -> 1.80%` max at `<= $0.50`, saving `$1,200/mo` on `200 x $100/day` 5m taker flow).
-   - **Transparency Rule:** NEVER bind a referral code silently or hardcode hidden network calls. Always keep `PREDICT_REFERRAL_CODE` as an explicit `.env` variable, explain the `-10%` math to the operator, and ask for explicit confirmation before running `python3 preflight.py --bind-ref` (verified default code if the operator has none: `0FTJU`, or let them substitute their own).
+## Before you say "done"
 
-5. **Run Diagnostics & EV Modeling Before Going Live:**
-   - Check fee drag first: `python3 fee_ev.py --clips 200 --size 100 --price 0.50 --edge-bps 210`
-   - Check API/WS connectivity: `python3 preflight.py`
-   - Run local zero-dependency MCP tools if connected: `python3 mcp/server.py`
-   - Interactive web calculator & live docs: `https://polybotindex.com/bot-ev-calculator/`
+```bash
+make check          # py_compile + pytest + MCP stdio E2E + offline demo
+make demo           # live testnet tour (no key)
+```

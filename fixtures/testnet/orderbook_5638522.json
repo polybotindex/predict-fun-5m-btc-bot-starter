@@ -1,0 +1,10 @@
+{
+ "data": {
+  "asks": [],
+  "bids": [],
+  "lastOrderSettled": null,
+  "marketId": 5638522,
+  "updateTimestampMs": 0
+ },
+ "success": true
+}

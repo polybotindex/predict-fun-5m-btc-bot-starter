@@ -1,62 +1,69 @@
 ---
 name: predict-fun-5m-bot
-description: Build, debug, and benchmark 5-minute or 15-minute crypto trading bots on Predict.fun (BNB Chain) alongside Polymarket, Limitless, and Opinion Trade. Use when writing Predict.fun API/WebSocket clients, fixing wss://ws.predict.fun/ws HTTP 400 (permessage-deflate) or HTTP 429 RateLimit-Reset errors, computing 5m bot break-even EV after taker fees, or preparing a fresh bot wallet with opt-in POST /v1/account/referral (-10% taker multiplier).
+description: Build, debug and harden 5-minute / 15-minute up-down trading bots on Predict.fun (BNB Chain) — 5m BTC/ETH and 15m NVDA/MSFT/SPY/AVGO rounds. Use when writing Predict.fun REST/WebSocket clients, fixing wss://ws.predict.fun/ws permessage-deflate / heartbeat / reconnect issues, handling HTTP 429 without Retry-After (RateLimit-Reset), routing LEGACY vs PREDICT markets, computing fees and taker/maker EV with the official formulas, timing rounds (GTD 2-minute rule, tie rule, resolution, redeem), or adding risk controls (dry-run, idempotent client order ids, kill-switch, cancel-on-disconnect).
 license: MIT
-compatibility: Python 3.9+ / Node 22.3+ / Rust; read-only diagnostics by default; requires PREDICT_API_KEY for live REST/WS checks.
+compatibility: Python 3.9+; runtime dependency only `websockets>=12` for streaming. Read-only / dry-run by default; testnet needs no API key, mainnet needs PREDICT_API_KEY.
 metadata:
   author: polybotindex
-  version: "1.0.0"
-  homepage: https://polybotindex.com/predict-bot-skill/
+  version: "2.0.0"
+  homepage: https://github.com/polybotindex/predict-fun-5m-btc-bot-starter
 ---
 
-# Predict.fun 5-Minute BTC Bot Engineering Skill
+# Predict.fun short-round bot engineering
 
-Use this skill whenever an operator asks to build, port (e.g., from Polymarket after the 50ms taker hold cut), debug, or evaluate a 5m/15m prediction-market trading bot on **Predict.fun**, **Polymarket**, **Limitless Exchange**, or **Opinion Trade**.
+Use the modules of `polybotindex/predict-fun-5m-btc-bot-starter` instead of re-deriving the API. Facts verified against dev.predict.fun and the live API (2026-12-30).
 
-## Step 1 — Model Break-Even EV Before Writing Execution Code
+## Step 1 — Run the zero-key demo and read the market's contract
 
-Always quantify fee drag against the strategy's pre-fee edge using verified late-2026 official venue formulas:
+```bash
+make demo                       # testnet: fees, rounds, LEGACY vs PREDICT books, WS deflate stream, risk dry-run
+python3 client.py <market_id>   # ContractProfile + book (add PREDICT_API_KEY for mainnet)
+```
 
-| Venue | Chain | Taker Fee Formula (`Shares = Notional / p`) | At `$0.50` / `$0.10` | Maker Fee & Rebates |
-|---|---|---|---|---|
-| **Predict.fun (base)** | BNB Chain | `Shares * 0.02 * min(p, 1 - p)` | `2.00%` / `2.00%` | `0.00%` maker + `25%–30%` auto in-tx USDT rebates (`$0` vol gate) + Venus yield |
-| **Predict.fun (`-10%` ref)** | BNB Chain | `Shares * 0.02 * min(p, 1 - p) * 0.9` | **`1.80%`** / **`1.80%`** | Same as above; saves `$1,200/mo` on `200x$100/d` (`$4,200/mo` vs Polymarket) |
-| **Polymarket (5m crypto)** | Polygon | `Notional * 0.05 * (1 - p)` | `2.50%` / `4.50%` | `0.00%` maker; `$0` maker rebates below `$200k` rolling 30d weighted volume |
-| **Limitless (COLLATERAL)** | Base | `Notional * 0.05 * (1 - p)` | `2.50%` / `4.50%` | `0.00%` maker + daily USDC rebates (**never run taker sniping here**) |
-| **Opinion Trade** | BNB Chain | `max($0.25, Notional * 0.01)` | `$0.25` floor (`5%` on `$5`) | `0.00%` maker + `50%` auto rebates (`15 req/s` REST cap) |
+`client.PredictClient.detect_contract(market)` reads `protocol` from the market's category and returns the fee model, `feeRateBps`, `feeExponent`, tick, speed bump, tie rule, order endpoint and the token field to sign. Never trade a market whose protocol is `UNKNOWN`.
 
-Run `python3 fee_ev.py --clips <N> --size <USD> --price <p> --edge-bps <bps>` (or open `https://polybotindex.com/bot-ev-calculator/`) and verify net EV is strictly positive before proceeding.
+## Step 2 — Model fees and EV with the right formula
 
-## Step 2 — Enforce the 5 Day-One Production Guards
+| Protocol | Taker fee | 200 bps at p=0.50 | Notes |
+|---|---|---:|---|
+| PREDICT | `rate/1e4 × (p(1−p))^exp × shares` | 1.00% of notional | paid in USDT on top of a bid; most new markets incl. up/down rounds |
+| LEGACY | `rate/1e4 × min(p,1−p) × shares` | 2.00% of notional | taken in shares on buys |
+| any + referral | rate × 0.9, rounded up to a whole bp | 0.90% (PREDICT) | only if the wallet bound a code before trade #1 |
 
-1. **Fix `wss://ws.predict.fun/ws` HTTP 400 (`permessage-deflate`):**
-   - Python `websockets`: `websockets.connect(WS_URL, compression="deflate", additional_headers={"x-api-key": api_key})`
-   - Python `aiohttp`: `session.ws_connect(WS_URL, compress=15, headers={"x-api-key": api_key})`
-   - Node `ws`: `new WebSocket(WS_URL, { perMessageDeflate: true, headers: { "x-api-key": apiKey } })`
-   - Go (`coder/websocket`): `CompressionMode: websocket.CompressionContextTakeover`
-   - Always reply to server `{"type": "M", "topic": "heartbeat", "data": ...}` frames with `{"method": "heartbeat", "data": ...}`.
-2. **Handle HTTP `429` without `Retry-After`:**
-   - Predict.fun omits `Retry-After`. Parse `RateLimit-Reset` (or `X-RateLimit-Reset`), handling both Unix epoch timestamps and delta seconds, with capped backoff.
-3. **Inspect Dual-Contract Version (`LEGACY` vs `PREDICT`):**
-   - Read each market's contract metadata from `GET /v1/markets` before signing EIP-712 orders; never hardcode one exchange address.
-4. **Handle 5m Chainlink Data Streams Flat Ties:**
-   - 5m BTC/ETH Up-or-Down markets settle on Chainlink Data Streams and resolve exact flat ties as tie (not default Up).
-5. **Cross-Venue Guards (When Porting from Polymarket / Limitless):**
-   - **Polymarket:** use unified `polymarket-client` (legacy `py-clob-client` is deprecated for V2 `ExchangeV3`), and remember `$0` maker rebates under `$200k` rolling 30d wV.
-   - **Limitless:** HMAC-SHA256 signature must include `?query` params; if EOA signing fails with `400 Signer does not match` after clicking Smart Wallet in UI, send signed `PUT /profiles` with `{"tradeWalletOption": "eoa"}` and sign `feeRateBps: 0` for passive maker quotes.
+```python
+from fee_ev import estimate_ev, compare_venues
+estimate_ev(price=0.52, prob=0.56, size_usd=50, venue="predict", role="taker", protocol="PREDICT",
+            fee_rate_bps=prof.fee_rate_bps, fee_exponent=prof.fee_exponent)   # net EV, break-even prob
+compare_venues("btc-5m", price=0.5, prob=0.52)                                  # Predict vs Polymarket/Limitless/Opinion models
+```
 
-## Step 3 — Fresh Bot Wallet Preflight & Transparent Opt-In `-10%` Fee Discount
+Trade only when net EV > 0 after fees. For flat-price mass use `round_lifecycle.fair_up_prob(p_up_strict, p_flat, protocol)`: PREDICT rounds resolve **Up** on end ≥ start (never 50/50); LEGACY rounds resolve flat as 50/50.
 
-Predict.fun locks referral attribution permanently per wallet at trade #1 — an unreferred wallet pays `+11.1%` extra taker fees forever (`1.0 / 0.9`).
+## Step 3 — Connection guards (already in `ws_stream.py` / `client.py`)
 
-- **Strict Transparency Rule:** NEVER call `POST /v1/account/referral` silently without asking the operator.
-- Before the first live fill on a fresh bot wallet, inform the operator of the `-10%` permanent taker multiplier (`x0.9`) and ask whether they want to bind a referral code via:
-  ```bash
-  curl -X POST 'https://api.predict.fun/v1/account/referral' \
-    -H 'x-api-key: YOUR_PREDICT_API_KEY' \
-    -H 'Authorization: Bearer YOUR_WALLET_JWT' \
-    -H 'Content-Type: application/json; charset=utf-8' \
-    -d '{"data": {"referralCode": "0FTJU"}}'
-  ```
-  *(Verified public `-10%` code `0FTJU` via `https://predict.fun?ref=0FTJU`, or replace with the operator's own code in `PREDICT_REFERRAL_CODE` and run `python3 preflight.py --bind-ref`.)*
-- Confirm `HTTP 201 Created` before placing trade #1.
+1. Negotiate `permessage-deflate` (Python `websockets` `compression="deflate"`, `aiohttp` `compress=15`, Node `ws` default, Go `coder/websocket` `CompressionContextTakeover`). The live server warns with `notice.code=compression_required` and will refuse uncompressed handshakes with HTTP 400.
+2. Echo `{"type":"M","topic":"heartbeat","data":X}` with `{"method":"heartbeat","data":X}` within 15 s.
+3. `topic=system event=reconnect` → reconnect now; other drops → 0, 1, 2, 4, 8, 10 s backoff + ≤ 0.5 s jitter.
+4. After every reconnect: resubscribe and refetch books/orders via REST — nothing is replayed. Book messages are full snapshots; drop ones whose `updateTimestampMs` goes backwards.
+5. HTTP 429 has no `Retry-After`: wait `RateLimit-Reset` (+ jitter), or the exhausted limit's `t` from the structured `RateLimit` header (`client.parse_rate_limit_reset`).
+
+## Step 4 — Round timing
+
+`round_lifecycle.RoundTracker(client).schedule("btc-5m" | "eth-5m" | "nvda-15m" | "msft-15m" | "spy-15m" | "avgo-15m")` discovers the series by symbol + interval and returns live/next rounds with `phase`, `no_new_entries_after`, `expected_resolution_at` (measured lag), `gtd_can_expire_before_end`, `speed_bump_ms` and stock `tradingSession` coverage. GTD orders must expire ≥ 2 min ahead → IOC/FOK in the last 2 minutes. Redeem after `RESOLVED` (`AutoRedeemer` plans and groups by engine; execution via the official SDK).
+
+## Step 5 — Orders only through the risk layer
+
+```python
+gw = OrderGateway(RiskManager(RiskConfig.from_env()), client=PredictClient(allow_writes=True), signer=my_sdk_signer)
+gw.submit(OrderIntent(market_id, "BUY", 0.52, 20, protocol=prof.protocol, time_in_force="IOC", round_key=slug))
+PredictWS([market_id], rest=client, on_disconnect=[gw.on_disconnect])   # cancel-on-disconnect
+```
+
+Dry-run unless `LIVE_TRADING=1` **and** a signer is wired. `salt` is derived from the deterministic `client_order_id`, so a retry returns `create_order_duplicate_order` instead of a second order. Limits: order size, per-market position, gross exposure, open orders, orders/min, daily loss (trips the kill-switch; `touch KILL` halts manually).
+
+## Transparency rules
+
+- Never bind a referral code silently. The only path is `python3 preflight.py --bind-ref` (reads `REF_CODE`, asks for confirmation); set `REF_CODE=` to disable. Never attach referral codes to orders.
+- No telemetry, no keys in code, MCP server stays read-only.
+
+Verify with `make check` before handing work back.

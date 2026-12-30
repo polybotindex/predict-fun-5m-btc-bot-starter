@@ -1,0 +1,86 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * *" # daily live-testnet canary: catches Predict.fun API changes early
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: py_compile
+        run: make compile PY=python
+      - name: pytest (fee/EV, 429 parsing, risk, rounds, WS, MCP JSON-RPC)
+        run: python -m pytest -q
+      - name: MCP stdio E2E (offline fixtures)
+        run: make mcp-e2e PY=python
+      - name: demo (offline fixtures, stdlib only)
+        run: make demo-offline PY=python
+
+  websockets-12:
+    name: oldest supported websockets (12.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install "websockets==12.0" -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  docker-mcp:
+    name: Glama Dockerfile + stdio smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t predict-fun-5m-mcp .
+      - name: initialize + tools/list + tools/call through the container
+        run: |
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_book","arguments":{"market_id":437}}}' \
+            | docker run -i --rm -e PREDICT_OFFLINE=1 predict-fun-5m-mcp > out.jsonl
+          python3 - <<'EOF'
+          import json
+          r = {m["id"]: m for m in map(json.loads, open("out.jsonl"))}
+          assert r[1]["result"]["serverInfo"]["name"] == "predict-fun-5m-bot-ev"
+          tools = r[2]["result"]["tools"]
+          assert len(tools) == 8 and all(t["annotations"]["readOnlyHint"] for t in tools)
+          assert r[3]["result"]["isError"] is False
+          print("docker MCP smoke OK:", [t["name"] for t in tools])
+          EOF
+
+  live-testnet:
+    name: live testnet canary (no key)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python demo.py --ws-seconds 20
+      - run: python tests/mcp_smoke.py --live

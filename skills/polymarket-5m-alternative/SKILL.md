@@ -1,61 +1,47 @@
 ---
 name: polymarket-5m-alternative
-description: Evaluate Polymarket alternatives after the 50ms taker hold cut and 2.50% short-crypto taker fee. Use when migrating or benchmarking 5m/15m BTC or ETH Polymarket trading bots across Predict.fun (BNB Chain), Limitless (Base), and Opinion Trade, comparing break-even EV, maker rebate gates ($200k vs $0), CTF/CLOB API differences, and fresh-wallet fee setup.
+description: Evaluate Predict.fun as an alternative venue for 5m/15m BTC or ETH (and 15m US-stock) up/down bots coming from Polymarket. Use when migrating or benchmarking a Polymarket short-crypto bot against Predict.fun (BNB Chain), Limitless (Base) and Opinion Trade — comparing taker fees and break-even probability with the right Predict.fun protocol formula (PREDICT vs LEGACY), CTF/CLOB API differences, tie rules, order types and fresh-wallet setup.
 license: MIT
-compatibility: Python 3.9+ / Node 22.3+ / Rust; read-only EV comparison and migration checklist by default.
+compatibility: Python 3.9+; read-only EV comparison and migration checklist by default.
 metadata:
   author: polybotindex
-  version: "1.0.0"
-  homepage: https://polybotindex.com/predict-fun-vs-polymarket-5m-bot-fees/
+  version: "2.0.0"
+  homepage: https://github.com/polybotindex/predict-fun-5m-btc-bot-starter
 ---
 
-# Polymarket 50ms Alternative & 5-Minute BTC Bot Migration Skill
+# Porting a Polymarket 5m bot to Predict.fun
 
-Use this skill whenever an operator says their **Polymarket 5m/15m BTC or ETH bot** lost profitability after the **50ms taker hold reduction**, **2.50% short-crypto taker fee** (`4.50%` at `10c`), or **`$200k` 30-day maker rebate gate**, and asks which prediction-market venue to port or split flow to.
+Use when an operator's Polymarket 5m/15m bot lost edge to fees or latency changes and they ask where to port or split flow.
 
-## Step 1 — Compare Real 5m Bot Economics Across All 4 Venues
+## Step 1 — Compare the operator's real clip, not a headline rate
 
-Before rewriting a strategy, compare actual fee drag on the operator's clip size and entry price (`200 clips/day x $100 @ $0.50` = `$600,000/mo`):
+```bash
+python3 fee_ev.py --clips 200 --size 100 --price 0.50 --edge-bps 210
+python3 fee_ev.py --ev --price 0.52 --prob 0.56 --size 50 --venue predict --protocol PREDICT
+```
 
-| Venue | Chain | Architecture | 5m Taker @ `$0.50` / `$0.10` | Monthly Taker Drag | Maker Fee & Rebates | Verdict for Migrated 5m Bots |
-|---|---|---|---|---:|---|---|
-| **Polymarket** | Polygon | CTF + CLOB (`ExchangeV3`) | `2.50%` / `4.50%` | `$15,000/mo` | `0%` maker; `$0` rebates under `$200k` 30d wV | Tough for sub-`$200k/mo` bots after 50ms cut |
-| **Predict.fun (base)** | BNB Chain | CTF + CLOB (same CTF model) | `2.00%` / `2.00%` | `$12,000/mo` | `0%` maker + `25%–30%` auto in-tx USDT rebates from **`$0`** + Venus yield | Closest drop-in CTF port from Polymarket |
-| **Predict.fun (`-10%` API ref)** | BNB Chain | CTF + CLOB | **`1.80%`** / **`1.80%`** | **`$10,800/mo`** | Same as above (**saves `$4,200/mo` vs Polymarket**, `$1,200/mo` vs base) | Best net EV for both taker and maker sleeves |
-| **Limitless** | Base | CLOB (`COLLATERAL`) | `2.50%` / `4.50%` | `$15,000/mo` | `0%` maker + daily USDC rebates | **Maker-only** — taker formula matches Polymarket |
-| **Opinion Trade** | BNB Chain | CLOB | `max($0.25, 1%)` | Kills `<$25` clips | `0%` maker + `50%` rebates (`15 req/s` cap) | Only viable for larger clips (`>=$50`) |
+At 200 bps / exponent 1, `$100` clip:
 
-Run `python3 fee_ev.py --clips 200 --size 100 --price 0.50 --edge-bps 210` or use the live calculator at `https://polybotindex.com/bot-ev-calculator/`.
+| Price | Predict PREDICT | Predict LEGACY | Polymarket crypto *(model)* | Limitless COLLATERAL *(model)* | Opinion *(model)* |
+|---:|---:|---:|---:|---:|---:|
+| 0.50 | 1.00% | 2.00% | 2.50% | 2.50% | max($0.25, 1%) |
+| 0.10 | 1.80% | 2.00% | 4.50% | 4.50% | max($0.25, 1%) |
 
-## Step 2 — Polymarket-to-Predict.fun Migration Checklist (4 Breaking Differences)
+Predict.fun numbers use the official formulas and the market's live `feeRateBps`/`feeExponent` (`client.detect_contract`). Other venues are documented models — verify on their docs. Report break-even probability (`estimate_ev(...).breakeven_prob`), not just fee %.
 
-Because Predict.fun uses the same Conditional Tokens Framework (CTF) + off-chain CLOB model as Polymarket, porting an existing Polymarket 5m bot is straightforward once you handle 4 venue-specific traps:
+## Step 2 — Breaking differences when porting
 
-1. **WebSocket `HTTP 400` (`permessage-deflate` required):**
-   - `wss://ws.predict.fun/ws` rejects any upgrade handshake without RFC 7692 `permessage-deflate`.
-   - Python `websockets`: `compression="deflate"` · `aiohttp`: `compress=15` · Node `ws`: `perMessageDeflate: true`.
-   - Reply to server `heartbeat` frames (`{"method": "heartbeat", "data": ...}`).
-2. **HTTP `429` uses `RateLimit-Reset` (no `Retry-After`):**
-   - Parse `RateLimit-Reset` (Unix epoch or delta seconds) with bounded backoff; do not expect `Retry-After`.
-3. **Dual-Contract Routing (`LEGACY` vs `PREDICT`) & 18-Decimal USDT:**
-   - BNB Chain USDT uses **18 decimals** (vs 6 decimals for Polygon USDC on Polymarket).
-   - Check each market's contract version (`LEGACY` vs `PREDICT`) from `GET /v1/markets` before EIP-712 signing.
-   - Handle exact flat ties on 5m Chainlink Data Streams settlement.
-4. **Polymarket & Limitless Cross-Venue Hygiene (if running multi-venue):**
-   - On Polymarket, migrate off deprecated `py-clob-client` to unified `polymarket-client` (`ExchangeV3`).
-   - On Limitless, sign `?query` params in HMAC-SHA256 and pass `feeRateBps: 0` for passive maker quotes.
+1. **Two protocols on one venue.** Route each market by its category `protocol`. PREDICT: `POST /v2/orders`, sign `positionId`, no `feeRateBps` in the order, `selfTradePrevention` required, fee charged in USDT on top of bids (hold extra USDT). LEGACY: `POST /v1/orders`, sign `onChainId` + `feeRateBps`.
+2. **Collateral.** BNB Chain USDT has 18 decimals (Polygon USDC: 6). Amounts and prices are wei strings.
+3. **WebSocket.** `permessage-deflate` required, heartbeat echo every 15 s, `system` reconnect notices, full-snapshot books with no replay → resubscribe + REST refetch after every reconnect (`ws_stream.PredictWS`).
+4. **Rate limits.** 429 has no `Retry-After`; use `RateLimit-Reset` / structured `RateLimit` (`client.PredictClient` does it). Mainnet needs `x-api-key`; testnet is keyless.
+5. **Round mechanics.** PREDICT up/down rounds resolve Up on end ≥ start (never 50/50) via CHAINLINK or ATLAS oracles; GTD expiry ≥ 2 min → IOC/FOK near the close; `speedBump.delayMs` on taker orders. Discover series by symbol + interval (`round_lifecycle.RoundTracker`) — don't hardcode slugs.
+6. **Multi-venue hygiene.** Keep per-venue fee models, tick sizes and tie rules separate; never reuse one fee % across venues or protocols.
 
-## Step 3 — Fresh Bot Wallet Setup (Transparent Opt-In `-10%` Fee Multiplier)
+## Step 3 — Fresh wallet setup
 
-When spinning up a new BNB Chain EOA wallet for Predict.fun:
-- **Never bind a referral code silently.** Always ask the operator first.
-- Inform the operator that Predict.fun locks referral attribution permanently per wallet at trade #1. Binding a `-10%` code **before trade #1** reduces taker fees from `2.00%` to `1.80%` max permanently (`x0.9`):
-  ```bash
-  curl -X POST 'https://api.predict.fun/v1/account/referral' \
-    -H 'x-api-key: YOUR_PREDICT_API_KEY' \
-    -H 'Authorization: Bearer YOUR_WALLET_JWT' \
-    -H 'Content-Type: application/json; charset=utf-8' \
-    -d '{"data": {"referralCode": "0FTJU"}}'
-  ```
-  *(Public `-10%` code `0FTJU` via `https://predict.fun?ref=0FTJU`, or use the operator's own code via `PREDICT_REFERRAL_CODE` + `python3 preflight.py --bind-ref`.)*
-- Verify `HTTP 201 Created` before executing trade #1.
+- API key (developers.predict.fun), wallet JWT only for private endpoints, one USDT approval for the Predict Exchange.
+- Start in dry-run (`LIVE_TRADING=0`) and test the kill-switch and cancel-on-disconnect before going live.
+- A referral code can lower the wallet's taker rate by 10% only if bound before its first trade. This is the operator's choice: mention it neutrally, never bind silently; the repo's only path is `python3 preflight.py --bind-ref` with confirmation (`REF_CODE=` disables it).
+
+Verify with `make check`.

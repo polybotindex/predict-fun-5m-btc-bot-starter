@@ -1,0 +1,9 @@
+{
+ "captured_at": "2026-12-30T10:11:26+00:00",
+ "source": "https://api-testnet.predict.fun",
+ "note": "Real public Predict.fun TESTNET responses (no API key), captured for offline tests/demo. Long descriptions trimmed.",
+ "updown_market_id": 5638522,
+ "updown_category_slug": "btc-updown-1h-1798624800",
+ "legacy_market_id": 437,
+ "legacy_category_slug": "who-will-trump-nominate-as-fed-chair"
+}

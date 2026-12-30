@@ -1,0 +1,125 @@
+{
+ "data": {
+  "createdAt": "2025-12-05T13:33:14.327Z",
+  "description": "This market will resolve according to the next individual Donald Trump, as President of the United States, formally nominates to be Chair of the Federal Reserve by December 31, 2026, 11:59 PM ET. \n\nFormal nominations are defined as the submission of a nomination message to the U.S. Senate.\n\nActing o…",
+  "endsAt": "2027-01-02T00:00:00.000Z",
+  "id": 531,
+  "imageUrl": "https://static.predict.fun/default-category",
+  "isNegRisk": true,
+  "isVisible": true,
+  "isYieldBearing": false,
+  "marketVariant": "DEFAULT",
+  "markets": [
+   {
+    "boostEndsAt": "2026-01-29T19:53:24.000Z",
+    "boostStartsAt": "2026-01-29T09:00:00.000Z",
+    "categorySlug": "who-will-trump-nominate-as-fed-chair",
+    "conditionId": "0xfbc814b46d9ebb059860c87111255d0df03a84d2412cd4b41eb4aaea5a722983",
+    "createdAt": "2025-12-05T13:33:29.767Z",
+    "decimalPrecision": 2,
+    "description": "This market will resolve according to the next individual Donald Trump, as President of the United States, formally nominates to be Chair of the Federal Reserve by December 31, 2026, 11:59 PM ET. \n\nFormal nominations are defined as the submission of a nomination message to the U.S. Senate.\n\nActing o…",
+    "feeExponent": 1,
+    "feeRateBps": 200,
+    "id": 437,
+    "imageUrl": "https://static.predict.fail/who-will-trump-nominate-as-fed-chair-david-malpass",
+    "isBoosted": true,
+    "isNegRisk": true,
+    "isVisible": true,
+    "isYieldBearing": false,
+    "kalshiMarketTicker": null,
+    "makerFeeBps": 0,
+    "marketType": null,
+    "marketVariant": "DEFAULT",
+    "oracleQuestionId": "0xc2c54c13073c7f0e2636c2459c556f21192ede2c4d9b8a280eb68b72f2316045",
+    "outcomes": [
+     {
+      "bestAsk": {
+       "price": 0.37,
+       "size": 500334.70835676644
+      },
+      "bestBid": {
+       "price": 0.33,
+       "size": 118607.9723
+      },
+      "indexSet": 1,
+      "name": "Definitely",
+      "onChainId": "52942861133159413416948390056898167822481351386047208865817464542237738901784",
+      "positionId": "52942861133159413416948390056898167822481351386047208865817464542237738901784",
+      "status": null,
+      "team": null,
+      "variantData": null
+     },
+     {
+      "bestAsk": {
+       "price": 0.67,
+       "size": 118607.9723
+      },
+      "bestBid": {
+       "price": 0.63,
+       "size": 500334.70835676644
+      },
+      "indexSet": 2,
+      "name": "Maybe",
+      "onChainId": "114777899781313736153277647439696256630388368316924294685715953438441134897814",
+      "positionId": "114777899781313736153277647439696256630388368316924294685715953438441134897814",
+      "status": null,
+      "team": null,
+      "variantData": null
+     }
+    ],
+    "polymarketConditionIds": [
+     "0x998acf9ed1bbda06d59df70786441468872c72b2de59cacbea93625b14a5efcb"
+    ],
+    "question": "Will Trump nominate David Malpass as the next Fed chair?",
+    "questionIndex": 20,
+    "resolution": null,
+    "resolvedAt": null,
+    "resolverAddress": "0x52DA245ac170155391e7607c67b77D549005002d",
+    "rewards": {
+     "current": null,
+     "schedule": []
+    },
+    "shareThreshold": 100,
+    "speedBump": null,
+    "spreadThreshold": 0.06,
+    "status": "REGISTERED",
+    "team": null,
+    "title": "David Malpass",
+    "tradingStatus": "OPEN",
+    "variantData": null
+   }
+  ],
+  "negRiskOnChainId": "0xef79402c7bce8818b376f0ffba51de63f0feaaa5fa8316e4c4f5abeb64b11800",
+  "parentSlug": null,
+  "protocol": "LEGACY",
+  "publishedAt": "2026-09-10T03:11:42.573Z",
+  "resolutionProvider": "PREDICT_DOT_FUN",
+  "shortTitle": null,
+  "slug": "who-will-trump-nominate-as-fed-chair",
+  "startsAt": "2025-12-18T13:33:14.000Z",
+  "stats": null,
+  "status": "OPEN",
+  "tags": [
+   {
+    "id": "2",
+    "level": 1,
+    "makerRebateBps": 0,
+    "name": "Crypto",
+    "parentId": null
+   },
+   {
+    "id": "12",
+    "level": 2,
+    "makerRebateBps": 0,
+    "name": "Soccer",
+    "parentId": "4"
+   }
+  ],
+  "teams": null,
+  "title": "Who will Trump nominate as Fed Chair (v2)?",
+  "tradingSession": null,
+  "variantData": null,
+  "_trimmed_markets": "kept 1 of 37 markets"
+ },
+ "success": true
+}

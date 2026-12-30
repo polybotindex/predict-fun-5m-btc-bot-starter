@@ -1,0 +1,353 @@
+{
+ "cursor": null,
+ "data": [
+  {
+   "createdAt": "2026-12-30T09:00:05.412Z",
+   "description": "This market will resolve to \"Up\" if the BTC/USDT price at the end of the time range specified in the title is greater than or equal to the price at the beginning of that range.\n\nIt will resolve to \"Down\" if the BTC/USDT price at the end of the time range is lower than the price at the beginning of t…",
+   "endsAt": "2026-12-30T11:00:00.000Z",
+   "id": 1682947,
+   "imageUrl": "https://static.predict.fun/automarket-btc-usd-hourly",
+   "isNegRisk": false,
+   "isVisible": true,
+   "isYieldBearing": false,
+   "marketVariant": "CRYPTO_UP_DOWN",
+   "markets": [
+    {
+     "boostEndsAt": null,
+     "boostStartsAt": null,
+     "categorySlug": "btc-updown-1h-1798624800",
+     "conditionId": "0x00040108a740619f3b75f96ef5820be8a8cb4b5f1d61dd000000000000000000",
+     "createdAt": "2026-12-30T09:00:05.412Z",
+     "decimalPrecision": 2,
+     "description": "This market will resolve to \"Up\" if the BTC/USDT price at the end of the time range specified in the title is greater than or equal to the price at the beginning of that range.\n\nIt will resolve to \"Down\" if the BTC/USDT price at the end of the time range is lower than the price at the beginning of t…",
+     "feeExponent": 1,
+     "feeRateBps": 200,
+     "id": 5638522,
+     "imageUrl": "https://static.predict.fun/automarket-btc-usd-hourly",
+     "isBoosted": false,
+     "isNegRisk": false,
+     "isVisible": true,
+     "isYieldBearing": false,
+     "kalshiMarketTicker": null,
+     "makerFeeBps": 0,
+     "marketType": null,
+     "marketVariant": "CRYPTO_UP_DOWN",
+     "oracleQuestionId": "0x0000040108a740619f3b75f96ef5820be8a8cb4b5f1d61dd0000000000000000",
+     "outcomes": [
+      {
+       "bestAsk": null,
+       "bestBid": null,
+       "indexSet": 1,
+       "name": "Up",
+       "onChainId": "1811077964459857705183486517209009338315995139602014962817080940690591973376",
+       "positionId": "1811077964459857705183486517209009338315995139602014962817080940690591973376",
+       "status": null,
+       "team": null,
+       "variantData": null
+      },
+      {
+       "bestAsk": null,
+       "bestBid": null,
+       "indexSet": 2,
+       "name": "Down",
+       "onChainId": "1811077964459857705183486517209009338315995139602014962817080940690591973377",
+       "positionId": "1811077964459857705183486517209009338315995139602014962817080940690591973377",
+       "status": null,
+       "team": null,
+       "variantData": null
+      }
+     ],
+     "polymarketConditionIds": [],
+     "question": "Bitcoin Up or Down - December 30, 10AM UTC",
+     "questionIndex": null,
+     "resolution": null,
+     "resolvedAt": null,
+     "resolverAddress": "0x888888ABe3C06BC36746A87Bb7261Ec813517dE3",
+     "rewards": {
+      "current": {
+       "endsAt": "2026-12-30T11:00:00.000Z",
+       "hourlyRate": 2510,
+       "startsAt": "2026-12-30T10:00:00.000Z"
+      },
+      "schedule": [
+       {
+        "endsAt": "2026-12-30T11:00:00.000Z",
+        "hourlyRate": 2510,
+        "startsAt": "2026-12-30T10:00:00.000Z"
+       }
+      ]
+     },
+     "seriesSlug": "btc-updown-1h",
+     "shareThreshold": 100,
+     "speedBump": {
+      "delayMs": 250,
+      "isRemovalLocked": false,
+      "liveDelayMs": null,
+      "liveFrom": null
+     },
+     "spreadThreshold": 0.06,
+     "status": "REGISTERED",
+     "team": null,
+     "title": "Bitcoin Up or Down - December 30, 10AM UTC",
+     "tradingStatus": "OPEN",
+     "variantData": {
+      "endPrice": null,
+      "priceFeedId": "1090",
+      "priceFeedProvider": "ATLAS",
+      "priceFeedSymbol": "BTCUSDT",
+      "startPrice": 48654.96,
+      "type": "CRYPTO_UP_DOWN"
+     }
+    }
+   ],
+   "negRiskOnChainId": null,
+   "parentSlug": null,
+   "protocol": "PREDICT",
+   "publishedAt": "2026-12-30T09:04:30.013Z",
+   "resolutionProvider": "ATLAS",
+   "seriesSlug": "btc-updown-1h",
+   "shortTitle": "BTC Up or Down 1h",
+   "slug": "btc-updown-1h-1798624800",
+   "startsAt": "2026-12-30T10:00:00.000Z",
+   "stats": null,
+   "status": "OPEN",
+   "tags": [
+    {
+     "id": "2",
+     "level": 1,
+     "makerRebateBps": 0,
+     "name": "Crypto",
+     "parentId": null
+    },
+    {
+     "id": "28",
+     "level": null,
+     "makerRebateBps": 0,
+     "name": "BTC",
+     "parentId": null
+    },
+    {
+     "id": "75",
+     "level": 2,
+     "makerRebateBps": 0,
+     "name": "1 Hour",
+     "parentId": "2"
+    },
+    {
+     "id": "111",
+     "level": 2,
+     "makerRebateBps": 2500,
+     "name": "Up/Down",
+     "parentId": "2"
+    },
+    {
+     "id": "156",
+     "level": 2,
+     "makerRebateBps": 0,
+     "name": "UpDown_Binance",
+     "parentId": "2"
+    },
+    {
+     "id": "6132",
+     "level": null,
+     "makerRebateBps": null,
+     "name": "Predict protocol",
+     "parentId": null
+    }
+   ],
+   "teams": null,
+   "title": "Bitcoin Up or Down - December 30, 10AM UTC",
+   "tradingSession": null,
+   "variantData": {
+    "endPrice": null,
+    "priceFeedId": "1090",
+    "priceFeedProvider": "ATLAS",
+    "priceFeedSymbol": "BTCUSDT",
+    "startPrice": 48654.96,
+    "type": "CRYPTO_UP_DOWN"
+   },
+   "variantDetails": {
+    "crypto": {
+     "priceFeedId": "1090",
+     "priceFeedProvider": "ATLAS",
+     "priceFeedSymbol": "BTCUSDT",
+     "startPrice": 48654.96
+    },
+    "upDown": {
+     "priceFeedId": "1090",
+     "priceFeedProvider": "ATLAS",
+     "priceFeedSymbol": "BTCUSDT",
+     "startPrice": 48654.96
+    }
+   }
+  },
+  {
+   "createdAt": "2026-12-30T10:00:06.774Z",
+   "description": "This market will resolve to \"Up\" if the BTC/USDT price at the end of the time range specified in the title is greater than or equal to the price at the beginning of that range.\n\nIt will resolve to \"Down\" if the BTC/USDT price at the end of the time range is lower than the price at the beginning of t…",
+   "endsAt": "2026-12-30T12:00:00.000Z",
+   "id": 1682968,
+   "imageUrl": "https://static.predict.fun/automarket-btc-usd-hourly",
+   "isNegRisk": false,
+   "isVisible": true,
+   "isYieldBearing": false,
+   "marketVariant": "CRYPTO_UP_DOWN",
+   "markets": [
+    {
+     "boostEndsAt": null,
+     "boostStartsAt": null,
+     "categorySlug": "btc-updown-1h-1798628400",
+     "conditionId": "0x000401a6558cf09377a2e3c440e4a318e01bc797348ef8000000000000000000",
+     "createdAt": "2026-12-30T10:00:06.774Z",
+     "decimalPrecision": 2,
+     "description": "This market will resolve to \"Up\" if the BTC/USDT price at the end of the time range specified in the title is greater than or equal to the price at the beginning of that range.\n\nIt will resolve to \"Down\" if the BTC/USDT price at the end of the time range is lower than the price at the beginning of t…",
+     "feeExponent": 1,
+     "feeRateBps": 200,
+     "id": 5638836,
+     "imageUrl": "https://static.predict.fun/automarket-btc-usd-hourly",
+     "isBoosted": false,
+     "isNegRisk": false,
+     "isVisible": true,
+     "isYieldBearing": false,
+     "kalshiMarketTicker": null,
+     "makerFeeBps": 0,
+     "marketType": null,
+     "marketVariant": "CRYPTO_UP_DOWN",
+     "oracleQuestionId": "0x00000401a6558cf09377a2e3c440e4a318e01bc797348ef80000000000000000",
+     "outcomes": [
+      {
+       "bestAsk": null,
+       "bestBid": null,
+       "indexSet": 1,
+       "name": "Up",
+       "onChainId": "1812166237729565957114911886812214760946341246452974409162245469268212711424",
+       "positionId": "1812166237729565957114911886812214760946341246452974409162245469268212711424",
+       "status": null,
+       "team": null,
+       "variantData": null
+      },
+      {
+       "bestAsk": null,
+       "bestBid": null,
+       "indexSet": 2,
+       "name": "Down",
+       "onChainId": "1812166237729565957114911886812214760946341246452974409162245469268212711425",
+       "positionId": "1812166237729565957114911886812214760946341246452974409162245469268212711425",
+       "status": null,
+       "team": null,
+       "variantData": null
+      }
+     ],
+     "polymarketConditionIds": [],
+     "question": "Bitcoin Up or Down - December 30, 11AM UTC",
+     "questionIndex": null,
+     "resolution": null,
+     "resolvedAt": null,
+     "resolverAddress": "0x888888ABe3C06BC36746A87Bb7261Ec813517dE3",
+     "rewards": {
+      "current": null,
+      "schedule": [
+       {
+        "endsAt": "2026-12-30T12:00:00.000Z",
+        "hourlyRate": 2510,
+        "startsAt": "2026-12-30T11:00:00.000Z"
+       }
+      ]
+     },
+     "seriesSlug": "btc-updown-1h",
+     "shareThreshold": 100,
+     "speedBump": {
+      "delayMs": 250,
+      "isRemovalLocked": false,
+      "liveDelayMs": null,
+      "liveFrom": null
+     },
+     "spreadThreshold": 0.06,
+     "status": "REGISTERED",
+     "team": null,
+     "title": "Bitcoin Up or Down - December 30, 11AM UTC",
+     "tradingStatus": "OPEN",
+     "variantData": {
+      "endPrice": null,
+      "priceFeedId": "1090",
+      "priceFeedProvider": "ATLAS",
+      "priceFeedSymbol": "BTCUSDT",
+      "startPrice": null,
+      "type": "CRYPTO_UP_DOWN"
+     }
+    }
+   ],
+   "negRiskOnChainId": null,
+   "parentSlug": null,
+   "protocol": "PREDICT",
+   "publishedAt": "2026-12-30T10:04:30.018Z",
+   "resolutionProvider": "ATLAS",
+   "seriesSlug": "btc-updown-1h",
+   "shortTitle": "BTC Up or Down 1h",
+   "slug": "btc-updown-1h-1798628400",
+   "startsAt": "2026-12-30T11:00:00.000Z",
+   "stats": null,
+   "status": "OPEN",
+   "tags": [
+    {
+     "id": "2",
+     "level": 1,
+     "makerRebateBps": 0,
+     "name": "Crypto",
+     "parentId": null
+    },
+    {
+     "id": "28",
+     "level": null,
+     "makerRebateBps": 0,
+     "name": "BTC",
+     "parentId": null
+    },
+    {
+     "id": "75",
+     "level": 2,
+     "makerRebateBps": 0,
+     "name": "1 Hour",
+     "parentId": "2"
+    },
+    {
+     "id": "111",
+     "level": 2,
+     "makerRebateBps": 2500,
+     "name": "Up/Down",
+     "parentId": "2"
+    },
+    {
+     "id": "6132",
+     "level": null,
+     "makerRebateBps": null,
+     "name": "Predict protocol",
+     "parentId": null
+    }
+   ],
+   "teams": null,
+   "title": "Bitcoin Up or Down - December 30, 11AM UTC",
+   "tradingSession": null,
+   "variantData": {
+    "endPrice": null,
+    "priceFeedId": "1090",
+    "priceFeedProvider": "ATLAS",
+    "priceFeedSymbol": "BTCUSDT",
+    "startPrice": null,
+    "type": "CRYPTO_UP_DOWN"
+   },
+   "variantDetails": {
+    "crypto": {
+     "priceFeedId": "1090",
+     "priceFeedProvider": "ATLAS",
+     "priceFeedSymbol": "BTCUSDT"
+    },
+    "upDown": {
+     "priceFeedId": "1090",
+     "priceFeedProvider": "ATLAS",
+     "priceFeedSymbol": "BTCUSDT"
+    }
+   }
+  }
+ ],
+ "success": true
+}
